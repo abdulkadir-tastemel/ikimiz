@@ -1,11 +1,21 @@
 import {
   BookOpen,
+  Coffee,
+  Eye,
+  Flame,
   Heart,
   MapPin,
   Moon,
+  Music,
   Navigation,
+  PencilLine,
+  Shirt,
+  Smartphone,
+  Smile,
+  Sparkles,
+  Utensils,
 } from 'lucide-react-native';
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
@@ -13,6 +23,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import Svg, { Circle, G, Path } from 'react-native-svg';
@@ -24,13 +35,25 @@ import {
   formatSteps,
 } from '../utils/geo';
 import { AvatarSvg, CoupleHugSvg } from './AvatarSvg';
+import { MoodEmoji3DSvg, getMoodEmojiMeta } from './MoodEmoji3D';
 
 const MOODS = [
-  { key: 'Ders çalışıyor', label: 'Ders çalışıyor', Icon: BookOpen },
-  { key: 'Okulda', label: 'Okulda', Icon: MapPin },
-  { key: 'Yurda yürüyor', label: 'Yurda yürüyor', Icon: Navigation },
-  { key: 'Uyuyor', label: 'Uyuyor', Icon: Moon },
-  { key: 'Özledi', label: 'Özledim', Icon: Heart },
+  { key: 'Seni düşünüp sırıtıyor', label: 'Seni düşünüp sırıtıyor', Icon: Smile },
+  { key: 'Dudaklarını özledi', label: 'Dudaklarını özledi', Icon: Flame },
+  { key: 'Sana sarılmak istiyor', label: 'Sana sarılmak istiyor', Icon: Heart },
+  { key: 'Dersle bakışıyor, ders kazanıyor', label: 'Dersle bakışıyor, ders kazanıyor', Icon: BookOpen },
+  { key: 'Reels batağına düştü', label: 'Reels batağına düştü', Icon: Smartphone },
+  { key: 'Sana trip hazırlığında', label: 'Sana trip hazırlığında', Icon: Sparkles },
+  { key: 'Dedikodu biriktiriyor', label: 'Dedikodu biriktiriyor', Icon: Eye },
+  { key: 'Acıktı, yemek hayal ediyor', label: 'Acıktı, yemek hayal ediyor', Icon: Utensils },
+  { key: 'Yatakta tavanı izliyor', label: 'Yatakta tavanı izliyor', Icon: Moon },
+  { key: 'Kahveyle hayatta kalıyor', label: 'Kahveyle hayatta kalıyor', Icon: Coffee },
+  { key: 'Üşengeçlik makamında', label: 'Üşengeçlik makamında', Icon: Moon },
+  { key: 'Buluşma kıyafeti seçiyor', label: 'Buluşma kıyafeti seçiyor', Icon: Shirt },
+  { key: 'Müzik dinleyip daldı', label: 'Müzik dinleyip daldı', Icon: Music },
+  { key: 'Okulda sürünüyor', label: 'Okulda sürünüyor', Icon: MapPin },
+  { key: 'Yolda koşturuyor', label: 'Yolda koşturuyor', Icon: Navigation },
+  { key: 'Mışıl mışıl uyuyor', label: 'Mışıl mışıl uyuyor', Icon: Moon },
 ] as const;
 
 export function CouplePresenceCard() {
@@ -46,6 +69,20 @@ export function CouplePresenceCard() {
     setMyActivity,
     refreshMyGpsLocation,
   } = useCouple();
+
+  const [customStatusOpen, setCustomStatusOpen] = useState(false);
+  const [customStatusText, setCustomStatusText] = useState('');
+
+  const handleSaveCustomStatus = () => {
+    const trimmed = customStatusText.trim().slice(0, 36);
+    if (!trimmed) return;
+    setMyActivity(trimmed);
+    setCustomStatusText('');
+    setCustomStatusOpen(false);
+  };
+
+  const myMoodMeta = getMoodEmojiMeta(state.me.moodEmoji ?? 'heart_eyes');
+  const partnerMoodMeta = getMoodEmojiMeta(state.partner.moodEmoji ?? 'kiss_lips');
 
   const heartScale = useRef(new Animated.Value(1)).current;
   const rippleScale = useRef(new Animated.Value(0.95)).current;
@@ -315,6 +352,9 @@ export function CouplePresenceCard() {
                 <View style={styles.avatarClip}>
                   <AvatarSvg person={state.me} size={56} />
                 </View>
+                <View style={styles.moodBadgeLeft}>
+                  <MoodEmoji3DSvg id={myMoodMeta.id} size={28} />
+                </View>
                 <View
                   style={[
                     styles.presenceDot,
@@ -408,6 +448,9 @@ export function CouplePresenceCard() {
                 <View style={styles.avatarClip}>
                   <AvatarSvg person={state.partner} size={56} />
                 </View>
+                <View style={styles.moodBadgeRight}>
+                  <MoodEmoji3DSvg id={partnerMoodMeta.id} size={28} />
+                </View>
                 <Animated.View
                   pointerEvents="none"
                   style={[
@@ -435,6 +478,11 @@ export function CouplePresenceCard() {
             <Text style={styles.partnerActivityText} numberOfLines={2}>
               {state.partner.activity}
             </Text>
+            <View style={styles.partnerMoodPill}>
+              <Text style={styles.partnerMoodPillText} numberOfLines={1}>
+                {partnerMoodMeta.label}
+              </Text>
+            </View>
           </View>
         </View>
       )}
@@ -449,7 +497,39 @@ export function CouplePresenceCard() {
                 ? 'Şu an ne yapıyorsun? · Sensör aktif'
                 : 'Şu an ne yapıyorsun?'}
           </Text>
+          <Pressable
+            onPress={() => setCustomStatusOpen((prev) => !prev)}
+            style={styles.customStatusToggle}
+          >
+            <PencilLine size={13} color={COLORS.accent} strokeWidth={1.6} />
+            <Text style={styles.customStatusToggleText}>
+              {customStatusOpen ? 'Kapat' : 'Kendin yaz'}
+            </Text>
+          </Pressable>
         </View>
+
+        {customStatusOpen && (
+          <View style={styles.customInputRow}>
+            <TextInput
+              value={customStatusText}
+              onChangeText={setCustomStatusText}
+              maxLength={36}
+              placeholder="Komik bir durum yaz..."
+              placeholderTextColor={COLORS.textMuted}
+              style={styles.customStatusInput}
+              onSubmitEditing={handleSaveCustomStatus}
+            />
+            <Pressable
+              onPress={handleSaveCustomStatus}
+              style={({ pressed }) => [
+                styles.customSaveBtn,
+                pressed && styles.pressedScale,
+              ]}
+            >
+              <Text style={styles.customSaveBtnText}>Kaydet</Text>
+            </Pressable>
+          </View>
+        )}
 
         <ScrollView
           horizontal
@@ -723,6 +803,87 @@ const styles = StyleSheet.create({
   moodChipText: {
     fontFamily: FONTS.sansMedium,
     fontSize: 12,
+  },
+  moodBadgeLeft: {
+    position: 'absolute',
+    top: -11,
+    left: -12,
+    width: 30,
+    height: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 5,
+  },
+  moodBadgeRight: {
+    position: 'absolute',
+    top: -11,
+    right: -12,
+    width: 30,
+    height: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 5,
+  },
+  partnerMoodPill: {
+    marginTop: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: COLORS.honeySurface,
+    borderWidth: 1,
+    borderColor: COLORS.honeyBorder,
+    maxWidth: 100,
+  },
+  partnerMoodPillText: {
+    fontFamily: FONTS.sansMedium,
+    fontSize: 10,
+    color: COLORS.honeyInk,
+  },
+  customStatusToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: COLORS.bgRaised,
+    borderWidth: 1,
+    borderColor: COLORS.hairlineStrong,
+  },
+  customStatusToggleText: {
+    fontFamily: FONTS.sansMedium,
+    fontSize: 11,
+    color: COLORS.accent,
+  },
+  customInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  customStatusInput: {
+    flex: 1,
+    height: 36,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    backgroundColor: COLORS.bgRaised,
+    borderWidth: 1,
+    borderColor: COLORS.hairlineStrong,
+    fontFamily: FONTS.sansRegular,
+    fontSize: 13,
+    color: COLORS.textPrimary,
+  },
+  customSaveBtn: {
+    height: 36,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    backgroundColor: COLORS.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  customSaveBtnText: {
+    fontFamily: FONTS.sansMedium,
+    fontSize: 12,
+    color: COLORS.onAccent,
   },
   pressedScale: {
     transform: [{ scale: 0.97 }],

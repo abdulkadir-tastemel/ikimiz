@@ -11,8 +11,10 @@ const path = require('path');
 
 const PACKAGE_NAME = 'com.ikimiz.app';
 const WIDGET_4X2_CLASS = '.widget.IkimizWidget4x2Provider';
+const WIDGET_MOOD_CLASS = '.widget.IkimizWidgetMoodProvider';
 const WIDGET_2X2_CLASS = '.widget.IkimizWidget2x2Provider';
 const WIDGET_CANVAS_CLASS = '.widget.IkimizWidgetCanvasProvider';
+const ACTION_REFRESH_NOW = 'com.ikimiz.app.widget.ACTION_REFRESH_NOW';
 
 const DRAWABLES = {
   'ikimiz_widget_card_bg.xml': `<?xml version="1.0" encoding="utf-8"?>
@@ -54,6 +56,13 @@ const DRAWABLES = {
   <solid android:color="#EFEADF" />
   <corners android:radius="12dp" />
   <stroke android:width="1dp" android:color="#28182538" />
+</shape>
+`,
+  'ikimiz_widget_btn_heart.xml': `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+  <solid android:color="#F4E9C8" />
+  <corners android:radius="10dp" />
+  <stroke android:width="1dp" android:color="#55C9932E" />
 </shape>
 `,
   'ikimiz_widget_dot_navy.xml': `<?xml version="1.0" encoding="utf-8"?>
@@ -114,92 +123,105 @@ const LAYOUTS = {
       android:text="1. gün"
       android:textColor="#7A5714"
       android:textSize="10.5sp" />
+
+    <TextView
+      android:id="@+id/w4_btn_refresh"
+      android:layout_width="26dp"
+      android:layout_height="22dp"
+      android:layout_marginStart="5dp"
+      android:background="@drawable/ikimiz_widget_raised_pill"
+      android:gravity="center"
+      android:text="↻"
+      android:textColor="#2B548A"
+      android:textSize="13sp"
+      android:textStyle="bold" />
   </LinearLayout>
 
   <LinearLayout
-    android:id="@+id/w4_hero_row"
+    android:id="@+id/w4_upper_row"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:layout_marginTop="5dp"
-    android:gravity="center_vertical"
+    android:layout_height="104dp"
+    android:layout_marginTop="7dp"
     android:orientation="horizontal">
-
-    <ImageView
-      android:id="@+id/w4_avatar_img"
-      android:layout_width="72dp"
-      android:layout_height="50dp"
-      android:contentDescription="@null"
-      android:scaleType="fitCenter" />
 
     <LinearLayout
+      android:id="@+id/w4_partner_panel"
       android:layout_width="0dp"
-      android:layout_height="wrap_content"
-      android:layout_marginStart="8dp"
-      android:layout_weight="1"
-      android:orientation="vertical">
+      android:layout_height="match_parent"
+      android:layout_weight="1.08"
+      android:background="@drawable/ikimiz_widget_panel_bg"
+      android:orientation="vertical"
+      android:padding="7dp">
 
-      <TextView
-        android:id="@+id/w4_status_kicker"
+      <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:ellipsize="end"
-        android:fontFamily="sans-serif-medium"
-        android:maxLines="1"
-        android:text="Şu anki durum"
-        android:textColor="#7D7261"
-        android:textSize="9.5sp" />
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+          android:id="@+id/w4_avatar_img"
+          android:layout_width="54dp"
+          android:layout_height="48dp"
+          android:contentDescription="@null"
+          android:scaleType="fitCenter" />
+
+        <LinearLayout
+          android:layout_width="0dp"
+          android:layout_height="wrap_content"
+          android:layout_marginStart="6dp"
+          android:layout_weight="1"
+          android:orientation="vertical">
+
+          <TextView
+            android:id="@+id/w4_partner_name"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="1"
+            android:text="Sevgilim"
+            android:textColor="#182538"
+            android:textSize="12.5sp"
+            android:textStyle="bold" />
+
+          <TextView
+            android:id="@+id/w4_activity"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif"
+            android:maxLines="2"
+            android:text="Seni düşünüyor"
+            android:textColor="#47586E"
+            android:textSize="10sp" />
+        </LinearLayout>
+      </LinearLayout>
 
       <TextView
-        android:id="@+id/w4_partner_name"
+        android:id="@+id/w4_btn_heart"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="1dp"
+        android:layout_height="29dp"
+        android:layout_marginTop="4dp"
+        android:background="@drawable/ikimiz_widget_btn_heart"
         android:ellipsize="end"
         android:fontFamily="sans-serif-medium"
+        android:gravity="center"
         android:maxLines="1"
-        android:text="Sevgilim · Ders çalışıyor"
-        android:textColor="#182538"
-        android:textSize="13sp"
-        android:textStyle="bold" />
-
-      <TextView
-        android:id="@+id/w4_feeling"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="3dp"
-        android:background="@drawable/ikimiz_widget_honey_pill"
-        android:ellipsize="end"
-        android:fontFamily="sans-serif-medium"
-        android:maxLines="1"
-        android:paddingStart="7dp"
-        android:paddingTop="2dp"
-        android:paddingEnd="7dp"
-        android:paddingBottom="2dp"
-        android:text="Seni özledi"
+        android:text="♡ Günlük kalp · 0/2"
         android:textColor="#7A5714"
-        android:textSize="10sp" />
+        android:textSize="10.5sp"
+        android:textStyle="bold" />
     </LinearLayout>
-  </LinearLayout>
-
-  <FrameLayout
-    android:layout_width="match_parent"
-    android:layout_height="1dp"
-    android:layout_marginTop="5dp"
-    android:layout_marginBottom="5dp"
-    android:background="#1A182538" />
-
-  <LinearLayout
-    android:id="@+id/w4_split_row"
-    android:layout_width="match_parent"
-    android:layout_height="0dp"
-    android:layout_weight="1"
-    android:orientation="horizontal">
 
     <LinearLayout
       android:id="@+id/w4_canvas_panel"
       android:layout_width="0dp"
       android:layout_height="match_parent"
-      android:layout_weight="1.05"
+      android:layout_marginStart="6dp"
+      android:layout_weight="0.92"
       android:background="@drawable/ikimiz_widget_panel_bg"
       android:orientation="vertical"
       android:padding="5dp">
@@ -217,7 +239,7 @@ const LAYOUTS = {
           android:ellipsize="end"
           android:fontFamily="sans-serif-medium"
           android:maxLines="1"
-          android:text="Ortak not"
+          android:text="Tuval"
           android:textColor="#182538"
           android:textSize="10.5sp"
           android:textStyle="bold" />
@@ -229,9 +251,9 @@ const LAYOUTS = {
           android:ellipsize="end"
           android:fontFamily="sans-serif"
           android:maxLines="1"
-          android:text="Tuval"
+          android:text="Ortak not"
           android:textColor="#7A5714"
-          android:textSize="9.5sp" />
+          android:textSize="9sp" />
       </LinearLayout>
 
       <ImageView
@@ -243,125 +265,29 @@ const LAYOUTS = {
         android:contentDescription="@null"
         android:scaleType="fitCenter" />
     </LinearLayout>
-
-    <LinearLayout
-      android:id="@+id/w4_steps_panel"
-      android:layout_width="0dp"
-      android:layout_height="match_parent"
-      android:layout_marginStart="6dp"
-      android:layout_weight="0.95"
-      android:background="@drawable/ikimiz_widget_panel_bg"
-      android:gravity="center_vertical"
-      android:orientation="vertical"
-      android:padding="6dp">
-
-      <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <TextView
-          android:layout_width="0dp"
-          android:layout_height="wrap_content"
-          android:layout_weight="1"
-          android:ellipsize="end"
-          android:fontFamily="sans-serif-medium"
-          android:maxLines="1"
-          android:text="Adımlar"
-          android:textColor="#182538"
-          android:textSize="10.5sp"
-          android:textStyle="bold" />
-
-        <TextView
-          android:id="@+id/w4_heart_status"
-          android:layout_width="wrap_content"
-          android:layout_height="wrap_content"
-          android:fontFamily="sans-serif-medium"
-          android:maxLines="1"
-          android:text="♡ Kalp"
-          android:textColor="#2B548A"
-          android:textSize="9.5sp" />
-      </LinearLayout>
-
-      <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="5dp"
-        android:background="@drawable/ikimiz_widget_raised_pill"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="6dp"
-        android:paddingTop="3dp"
-        android:paddingEnd="6dp"
-        android:paddingBottom="3dp">
-
-        <TextView
-          android:id="@+id/w4_my_name"
-          android:layout_width="0dp"
-          android:layout_height="wrap_content"
-          android:layout_weight="1"
-          android:ellipsize="end"
-          android:fontFamily="sans-serif"
-          android:maxLines="1"
-          android:text="Sen"
-          android:textColor="#47586E"
-          android:textSize="10sp" />
-
-        <TextView
-          android:id="@+id/w4_my_steps"
-          android:layout_width="wrap_content"
-          android:layout_height="wrap_content"
-          android:fontFamily="monospace"
-          android:maxLines="1"
-          android:text="0"
-          android:textColor="#182538"
-          android:textSize="10.5sp"
-          android:textStyle="bold" />
-      </LinearLayout>
-
-      <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:background="@drawable/ikimiz_widget_honey_pill"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="6dp"
-        android:paddingTop="3dp"
-        android:paddingEnd="6dp"
-        android:paddingBottom="3dp">
-
-        <TextView
-          android:id="@+id/w4_partner_short"
-          android:layout_width="0dp"
-          android:layout_height="wrap_content"
-          android:layout_weight="1"
-          android:ellipsize="end"
-          android:fontFamily="sans-serif"
-          android:maxLines="1"
-          android:text="Sevgilim"
-          android:textColor="#7A5714"
-          android:textSize="10sp" />
-
-        <TextView
-          android:id="@+id/w4_steps"
-          android:layout_width="wrap_content"
-          android:layout_height="wrap_content"
-          android:fontFamily="monospace"
-          android:maxLines="1"
-          android:text="0"
-          android:textColor="#7A5714"
-          android:textSize="10.5sp"
-          android:textStyle="bold" />
-      </LinearLayout>
-    </LinearLayout>
   </LinearLayout>
+
+  <FrameLayout
+    android:id="@+id/w4_map_panel"
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_marginTop="6dp"
+    android:layout_weight="1"
+    android:background="@drawable/ikimiz_widget_panel_bg"
+    android:padding="2dp">
+
+    <ImageView
+      android:id="@+id/w4_map_preview"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:contentDescription="@null"
+      android:scaleType="fitXY" />
+  </FrameLayout>
 
   <LinearLayout
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginTop="5dp"
+    android:layout_marginTop="6dp"
     android:orientation="horizontal">
 
     <TextView
@@ -378,7 +304,7 @@ const LAYOUTS = {
       android:textSize="11.5sp" />
 
     <TextView
-      android:id="@+id/w4_btn_canvas"
+      android:id="@+id/w4_btn_map"
       android:layout_width="0dp"
       android:layout_height="32dp"
       android:layout_marginStart="7dp"
@@ -387,10 +313,55 @@ const LAYOUTS = {
       android:fontFamily="sans-serif-medium"
       android:gravity="center"
       android:maxLines="1"
-      android:text="Son notu aç"
+      android:text="Haritayı aç"
       android:textColor="#182538"
       android:textSize="11.5sp" />
   </LinearLayout>
+</LinearLayout>
+`,
+  'widget_ikimiz_mood.xml': `<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/wm_root"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:background="@drawable/ikimiz_widget_card_bg"
+  android:gravity="center"
+  android:orientation="vertical"
+  android:padding="5dp">
+
+  <LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="end"
+    android:orientation="horizontal">
+
+    <ImageView
+      android:layout_width="6dp"
+      android:layout_height="6dp"
+      android:contentDescription="@null"
+      android:src="@drawable/ikimiz_widget_dot_navy" />
+  </LinearLayout>
+
+  <ImageView
+    android:id="@+id/wm_emoji_img"
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
+    android:contentDescription="@null"
+    android:scaleType="fitCenter" />
+
+  <TextView
+    android:id="@+id/wm_partner_name"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:ellipsize="end"
+    android:fontFamily="sans-serif-medium"
+    android:gravity="center"
+    android:maxLines="1"
+    android:text="Sevgilim"
+    android:textColor="#182538"
+    android:textSize="9.5sp"
+    android:textStyle="bold" />
 </LinearLayout>
 `,
   'widget_ikimiz_2x2.xml': `<?xml version="1.0" encoding="utf-8"?>
@@ -447,15 +418,18 @@ const LAYOUTS = {
 
   <LinearLayout
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
+    android:layout_height="0dp"
     android:layout_marginTop="6dp"
+    android:layout_weight="1"
+    android:background="@drawable/ikimiz_widget_panel_bg"
     android:gravity="center_vertical"
-    android:orientation="horizontal">
+    android:orientation="horizontal"
+    android:padding="7dp">
 
     <ImageView
-      android:id="@+id/w2_avatar_img"
-      android:layout_width="38dp"
-      android:layout_height="38dp"
+      android:id="@+id/w2_emoji_img"
+      android:layout_width="42dp"
+      android:layout_height="42dp"
       android:contentDescription="@null"
       android:scaleType="fitCenter" />
 
@@ -475,7 +449,7 @@ const LAYOUTS = {
         android:maxLines="1"
         android:text="Sevgilim"
         android:textColor="#182538"
-        android:textSize="13sp"
+        android:textSize="12.5sp"
         android:textStyle="bold" />
 
       <TextView
@@ -484,53 +458,32 @@ const LAYOUTS = {
         android:layout_height="wrap_content"
         android:ellipsize="end"
         android:fontFamily="sans-serif"
-        android:maxLines="1"
-        android:text="Aktif"
+        android:maxLines="2"
+        android:text="Seni düşünüyor"
         android:textColor="#47586E"
-        android:textSize="10.5sp" />
+        android:textSize="10sp" />
     </LinearLayout>
   </LinearLayout>
 
-  <LinearLayout
+  <TextView
+    android:id="@+id/w2_btn_heart"
     android:layout_width="match_parent"
-    android:layout_height="0dp"
-    android:layout_marginTop="6dp"
-    android:layout_weight="1"
-    android:background="@drawable/ikimiz_widget_panel_bg"
-    android:gravity="center_vertical"
-    android:orientation="vertical"
-    android:padding="6dp">
-
-    <TextView
-      android:id="@+id/w2_my_steps"
-      android:layout_width="match_parent"
-      android:layout_height="wrap_content"
-      android:ellipsize="end"
-      android:fontFamily="monospace"
-      android:maxLines="1"
-      android:text="Sen · 0 adım"
-      android:textColor="#47586E"
-      android:textSize="10.5sp" />
-
-    <TextView
-      android:id="@+id/w2_steps"
-      android:layout_width="match_parent"
-      android:layout_height="wrap_content"
-      android:layout_marginTop="2dp"
-      android:ellipsize="end"
-      android:fontFamily="monospace"
-      android:maxLines="1"
-      android:text="Sevgilim · 0 adım"
-      android:textColor="#7A5714"
-      android:textSize="10.5sp"
-      android:textStyle="bold" />
-  </LinearLayout>
+    android:layout_height="26dp"
+    android:layout_marginTop="5dp"
+    android:background="@drawable/ikimiz_widget_btn_heart"
+    android:fontFamily="sans-serif-medium"
+    android:gravity="center"
+    android:maxLines="1"
+    android:text="♡ Kalp · 0/2"
+    android:textColor="#7A5714"
+    android:textSize="10.5sp"
+    android:textStyle="bold" />
 
   <TextView
     android:id="@+id/w2_btn_nudge"
     android:layout_width="match_parent"
-    android:layout_height="29dp"
-    android:layout_marginTop="6dp"
+    android:layout_height="28dp"
+    android:layout_marginTop="5dp"
     android:background="@drawable/ikimiz_widget_btn_primary"
     android:fontFamily="sans-serif-medium"
     android:gravity="center"
@@ -644,11 +597,24 @@ const WIDGET_INFOS = {
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
   android:description="@string/ikimiz_widget_4x2_desc"
   android:initialLayout="@layout/widget_ikimiz_4x2"
-  android:minHeight="170dp"
-  android:minResizeHeight="120dp"
+  android:minHeight="230dp"
+  android:minResizeHeight="180dp"
   android:minResizeWidth="220dp"
   android:minWidth="250dp"
   android:previewImage="@drawable/ikimiz_widget_preview_4x2"
+  android:resizeMode="horizontal|vertical"
+  android:updatePeriodMillis="1800000"
+  android:widgetCategory="home_screen" />
+`,
+  'ikimiz_widget_mood_info.xml': `<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+  android:description="@string/ikimiz_widget_mood_desc"
+  android:initialLayout="@layout/widget_ikimiz_mood"
+  android:minHeight="56dp"
+  android:minResizeHeight="56dp"
+  android:minResizeWidth="56dp"
+  android:minWidth="56dp"
+  android:previewImage="@drawable/ikimiz_widget_preview_mood"
   android:resizeMode="horizontal|vertical"
   android:updatePeriodMillis="1800000"
   android:widgetCategory="home_screen" />
@@ -686,15 +652,31 @@ const WIDGET_INFOS_V31 = {
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
   android:description="@string/ikimiz_widget_4x2_desc"
   android:initialLayout="@layout/widget_ikimiz_4x2"
-  android:minHeight="170dp"
-  android:minResizeHeight="120dp"
+  android:minHeight="230dp"
+  android:minResizeHeight="180dp"
   android:minResizeWidth="220dp"
   android:minWidth="250dp"
   android:previewImage="@drawable/ikimiz_widget_preview_4x2"
   android:previewLayout="@layout/widget_ikimiz_4x2"
   android:resizeMode="horizontal|vertical"
-  android:targetCellHeight="3"
+  android:targetCellHeight="4"
   android:targetCellWidth="4"
+  android:updatePeriodMillis="1800000"
+  android:widgetCategory="home_screen" />
+`,
+  'ikimiz_widget_mood_info.xml': `<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+  android:description="@string/ikimiz_widget_mood_desc"
+  android:initialLayout="@layout/widget_ikimiz_mood"
+  android:minHeight="56dp"
+  android:minResizeHeight="56dp"
+  android:minResizeWidth="56dp"
+  android:minWidth="56dp"
+  android:previewImage="@drawable/ikimiz_widget_preview_mood"
+  android:previewLayout="@layout/widget_ikimiz_mood"
+  android:resizeMode="horizontal|vertical"
+  android:targetCellHeight="1"
+  android:targetCellWidth="1"
   android:updatePeriodMillis="1800000"
   android:widgetCategory="home_screen" />
 `,
@@ -738,10 +720,18 @@ const KOTLIN_FILES = {
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import org.json.JSONArray
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
 
 object IkimizWidgetArtwork {
   data class AvatarSpec(
@@ -796,7 +786,6 @@ object IkimizWidgetArtwork {
     val darkCurl = strokePaint(tintColor(hairColor, -26), 1.6f)
 
     if (isFemale) {
-      // Voluminous back curly cascade behind shoulders/face
       val lobes = listOf(
         Triple(cx - rx * 0.85f, cy - ry * 0.25f, rx * 0.56f),
         Triple(cx - rx * 0.55f, cy - ry * 0.78f, rx * 0.55f),
@@ -814,23 +803,15 @@ object IkimizWidgetArtwork {
         canvas.drawCircle(lx, ly, r, hairFill)
         canvas.drawCircle(lx, ly, r, outline)
       }
-      // Side & inner bukle accents
       canvas.drawArc(
         RectF(cx - rx * 0.85f, cy - ry * 0.85f, cx - rx * 0.1f, cy - ry * 0.15f),
-        190f,
-        150f,
-        false,
-        darkCurl
+        190f, 150f, false, darkCurl
       )
       canvas.drawArc(
         RectF(cx + rx * 0.1f, cy - ry * 0.85f, cx + rx * 0.85f, cy - ry * 0.15f),
-        200f,
-        150f,
-        false,
-        darkCurl
+        200f, 150f, false, darkCurl
       )
     } else {
-      // Dense puffy crown of curls ("bukle bukle")
       val crown = listOf(
         Triple(cx - rx * 0.82f, cy - ry * 0.34f, rx * 0.42f),
         Triple(cx - rx * 0.52f, cy - ry * 0.78f, rx * 0.48f),
@@ -844,17 +825,11 @@ object IkimizWidgetArtwork {
       }
       canvas.drawArc(
         RectF(cx - rx * 0.6f, cy - ry * 0.92f, cx - rx * 0.05f, cy - ry * 0.4f),
-        195f,
-        170f,
-        false,
-        darkCurl
+        195f, 170f, false, darkCurl
       )
       canvas.drawArc(
         RectF(cx + rx * 0.05f, cy - ry * 0.88f, cx + rx * 0.62f, cy - ry * 0.35f),
-        185f,
-        175f,
-        false,
-        darkCurl
+        185f, 175f, false, darkCurl
       )
     }
   }
@@ -872,7 +847,6 @@ object IkimizWidgetArtwork {
     val hairColor = parseColorSafe(spec.hairColor, Color.parseColor("#2C221E"))
     val isFemale = spec.gender == "female"
 
-    // Frame circle fill + clip BEFORE back hair so curls never bleed outside
     canvas.drawCircle(cx, cy, radius, fillPaint(Color.parseColor("#FAF6EC")))
 
     val headCx = cx
@@ -883,7 +857,6 @@ object IkimizWidgetArtwork {
     val clipPath = Path().apply { addCircle(cx, cy, radius - 1.5f, Path.Direction.CW) }
     canvas.clipPath(clipPath)
 
-    // Back hair layer
     if (isFemale) {
       if (spec.hairStyle == "curly") {
         drawHairCurlRing(canvas, headCx, headCy, headR * 0.95f, headR * 0.95f, hairColor, outlineColor, true)
@@ -892,10 +865,8 @@ object IkimizWidgetArtwork {
         canvas.drawCircle(headCx, headCy - headR * 1.12f, headR * 0.46f, strokePaint(outlineColor, 1.3f))
       } else {
         val backRect = RectF(
-          headCx - headR * 1.08f,
-          headCy - headR * 0.82f,
-          headCx + headR * 1.08f,
-          cy + radius * 0.86f
+          headCx - headR * 1.08f, headCy - headR * 0.82f,
+          headCx + headR * 1.08f, cy + radius * 0.86f
         )
         canvas.drawRoundRect(backRect, headR * 0.65f, headR * 0.65f, fillPaint(hairColor))
         canvas.drawRoundRect(backRect, headR * 0.65f, headR * 0.65f, strokePaint(outlineColor, 1.3f))
@@ -904,22 +875,16 @@ object IkimizWidgetArtwork {
       drawHairCurlRing(canvas, headCx, headCy, headR * 0.96f, headR * 0.96f, hairColor, outlineColor, false)
     }
 
-    // Shoulders
     val shoulderRect = RectF(
-      cx - radius * 0.68f,
-      cy + radius * 0.34f,
-      cx + radius * 0.68f,
-      cy + radius * 1.06f
+      cx - radius * 0.68f, cy + radius * 0.34f,
+      cx + radius * 0.68f, cy + radius * 1.06f
     )
     canvas.drawRoundRect(shoulderRect, radius * 0.42f, radius * 0.42f, fillPaint(shirtColor))
     canvas.drawRoundRect(shoulderRect, radius * 0.42f, radius * 0.42f, strokePaint(outlineColor, 1.4f))
 
-    // Neck + Head
     canvas.drawRect(
-      cx - headR * 0.28f,
-      headCy + headR * 0.68f,
-      cx + headR * 0.28f,
-      cy + radius * 0.45f,
+      cx - headR * 0.28f, headCy + headR * 0.68f,
+      cx + headR * 0.28f, cy + radius * 0.45f,
       fillPaint(skinColor)
     )
     canvas.drawOval(
@@ -931,7 +896,6 @@ object IkimizWidgetArtwork {
       strokePaint(outlineColor, 1.4f)
     )
 
-    // Blush & eyes & smile
     val blushPaint = fillPaint(Color.argb(95, 232, 154, 145))
     canvas.drawCircle(headCx - headR * 0.45f, headCy + headR * 0.26f, headR * 0.16f, blushPaint)
     canvas.drawCircle(headCx + headR * 0.45f, headCy + headR * 0.26f, headR * 0.16f, blushPaint)
@@ -939,27 +903,17 @@ object IkimizWidgetArtwork {
     val eyePaint = strokePaint(outlineColor, 1.9f)
     canvas.drawArc(
       RectF(headCx - headR * 0.48f, headCy - headR * 0.08f, headCx - headR * 0.12f, headCy + headR * 0.16f),
-      195f,
-      150f,
-      false,
-      eyePaint
+      195f, 150f, false, eyePaint
     )
     canvas.drawArc(
       RectF(headCx + headR * 0.12f, headCy - headR * 0.08f, headCx + headR * 0.48f, headCy + headR * 0.16f),
-      195f,
-      150f,
-      false,
-      eyePaint
+      195f, 150f, false, eyePaint
     )
     canvas.drawArc(
       RectF(headCx - headR * 0.24f, headCy + headR * 0.36f, headCx + headR * 0.24f, headCy + headR * 0.62f),
-      15f,
-      150f,
-      false,
-      strokePaint(Color.parseColor("#8A4E3F"), 1.6f)
+      15f, 150f, false, strokePaint(Color.parseColor("#8A4E3F"), 1.6f)
     )
 
-    // Front hair cap (curly bangs or sleek fringe)
     if (spec.hairStyle == "curly") {
       val fringeCurls = listOf(
         Triple(headCx - headR * 0.56f, headCy - headR * 0.64f, headR * 0.33f),
@@ -970,20 +924,15 @@ object IkimizWidgetArtwork {
       for ((fx, fy, fr) in fringeCurls) {
         canvas.drawCircle(fx, fy, fr, fillPaint(hairColor))
       }
-      val capArc = strokePaint(outlineColor, 1.2f)
       canvas.drawArc(
         RectF(headCx - headR * 0.92f, headCy - headR * 1.12f, headCx + headR * 0.92f, headCy - headR * 0.16f),
-        190f,
-        160f,
-        false,
-        capArc
+        190f, 160f, false, strokePaint(outlineColor, 1.2f)
       )
     } else {
       val frontPath = Path().apply {
         addArc(
           RectF(headCx - headR * 0.94f, headCy - headR * 1.08f, headCx + headR * 0.94f, headCy - headR * 0.15f),
-          180f,
-          180f
+          180f, 180f
         )
         close()
       }
@@ -991,7 +940,6 @@ object IkimizWidgetArtwork {
       canvas.drawPath(frontPath, strokePaint(outlineColor, 1.2f))
     }
 
-    // Glasses
     if (spec.glasses == "round" || spec.glasses == "square") {
       val framePaint = strokePaint(Color.parseColor("#243247"), 1.6f)
       if (spec.glasses == "round") {
@@ -1000,24 +948,14 @@ object IkimizWidgetArtwork {
       } else {
         canvas.drawRoundRect(
           RectF(headCx - headR * 0.56f, headCy - headR * 0.16f, headCx - headR * 0.08f, headCy + headR * 0.22f),
-          3f,
-          3f,
-          framePaint
+          3f, 3f, framePaint
         )
         canvas.drawRoundRect(
           RectF(headCx + headR * 0.08f, headCy - headR * 0.16f, headCx + headR * 0.56f, headCy + headR * 0.22f),
-          3f,
-          3f,
-          framePaint
+          3f, 3f, framePaint
         )
       }
-      canvas.drawLine(
-        headCx - headR * 0.08f,
-        headCy + headR * 0.02f,
-        headCx + headR * 0.08f,
-        headCy + headR * 0.02f,
-        framePaint
-      )
+      canvas.drawLine(headCx - headR * 0.08f, headCy + headR * 0.02f, headCx + headR * 0.08f, headCy + headR * 0.02f, framePaint)
     }
 
     canvas.restore()
@@ -1033,44 +971,353 @@ object IkimizWidgetArtwork {
     }
     canvas.drawPath(
       path,
-      if (filled) fillPaint(color) else strokePaint(color, (size * 0.18f).coerceAtLeast(2.4f))
+      if (filled) fillPaint(color) else strokePaint(color, (size * 0.18f).coerceAtLeast(2.2f))
     )
+  }
+
+  fun drawMoodEmoji3D(emojiId: String, sizePx: Int = 160): Bitmap {
+    val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bmp)
+    val s = sizePx / 100f
+
+    fun sx(v: Float) = v * s
+    fun sy(v: Float) = v * s
+
+    if (emojiId == "kiss_lips") {
+      // Sculpted glossy 3D ruby lips
+      canvas.drawOval(RectF(sx(20f), sy(76f), sx(80f), sy(89f)), fillPaint(Color.argb(55, 120, 22, 46)))
+      val topLip = Path().apply {
+        moveTo(sx(13f), sy(52f))
+        cubicTo(sx(22f), sy(32f), sx(41f), sy(28f), sx(50f), sy(40f))
+        cubicTo(sx(59f), sy(28f), sx(78f), sy(32f), sx(87f), sy(52f))
+        cubicTo(sx(74f), sy(49f), sx(60f), sy(54f), sx(50f), sy(56f))
+        cubicTo(sx(40f), sy(54f), sx(26f), sy(49f), sx(13f), sy(52f))
+        close()
+      }
+      val topPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(0f, sy(29f), 0f, sy(56f), Color.parseColor("#FF5277"), Color.parseColor("#B8163B"), Shader.TileMode.CLAMP)
+      }
+      canvas.drawPath(topLip, topPaint)
+      canvas.drawPath(topLip, strokePaint(Color.parseColor("#7B112B"), 1.6f * s))
+
+      val botLip = Path().apply {
+        moveTo(sx(13f), sy(52f))
+        cubicTo(sx(23f), sy(73f), sx(38f), sy(78f), sx(50f), sy(78f))
+        cubicTo(sx(62f), sy(78f), sx(77f), sy(73f), sx(87f), sy(52f))
+        cubicTo(sx(74f), sy(51f), sx(61f), sy(55f), sx(50f), sy(57f))
+        cubicTo(sx(39f), sy(55f), sx(26f), sy(51f), sx(13f), sy(52f))
+        close()
+      }
+      val botPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(0f, sy(51f), 0f, sy(78f), Color.parseColor("#E6224C"), Color.parseColor("#930D2B"), Shader.TileMode.CLAMP)
+      }
+      canvas.drawPath(botLip, botPaint)
+      canvas.drawPath(botLip, strokePaint(Color.parseColor("#7B112B"), 1.6f * s))
+
+      canvas.drawOval(RectF(sx(31f), sy(61f), sx(56f), sy(70f)), fillPaint(Color.argb(130, 255, 255, 255)))
+      canvas.drawCircle(sx(63f), sy(63f), 3.0f * s, fillPaint(Color.argb(120, 255, 255, 255)))
+      drawHeartShape(canvas, sx(79f), sy(26f), 11f * s, Color.parseColor("#E53955"), true)
+      return bmp
+    }
+
+    val (cTop, cMid, cBot) = when (emojiId) {
+      "fire_desire" -> Triple("#FFC371", "#F46036", "#A81D2D")
+      "lip_bite", "shy_flirt" -> Triple("#FFE9DE", "#F9B09F", "#CC685D")
+      "pout_trip" -> Triple("#FFE0B2", "#F79D4E", "#C44D29")
+      "sleepy_head" -> Triple("#FCEB9C", "#E8BD5E", "#A87D2F")
+      "low_battery" -> Triple("#EFE4B8", "#D3B86A", "#8E7334")
+      else -> Triple("#FFF29C", "#F7BA3E", "#C97814")
+    }
+
+    // Soft drop shadow
+    canvas.drawOval(RectF(sx(20f), sy(83f), sx(80f), sy(96f)), fillPaint(Color.argb(42, 24, 37, 56)))
+
+    // 3D sphere body
+    val spherePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      shader = RadialGradient(
+        sx(36f), sy(30f), 64f * s,
+        intArrayOf(Color.parseColor(cTop), Color.parseColor(cMid), Color.parseColor(cBot)),
+        floatArrayOf(0f, 0.56f, 1f),
+        Shader.TileMode.CLAMP
+      )
+    }
+    canvas.drawCircle(sx(50f), sy(49f), 40f * s, spherePaint)
+
+    // Glass specular highlight
+    canvas.save()
+    canvas.rotate(-18f, sx(36f), sy(25f))
+    canvas.drawOval(RectF(sx(18f), sy(15f), sx(54f), sy(35f)), fillPaint(Color.argb(140, 255, 255, 255)))
+    canvas.restore()
+
+    // Rosy 3D cheeks
+    val blushP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      shader = RadialGradient(
+        sx(26f), sy(56f), 11f * s,
+        intArrayOf(Color.argb(120, 240, 106, 120), Color.argb(0, 240, 106, 120)),
+        null, Shader.TileMode.CLAMP
+      )
+    }
+    canvas.drawCircle(sx(26f), sy(56f), 11f * s, blushP)
+    val blushR = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      shader = RadialGradient(
+        sx(74f), sy(56f), 11f * s,
+        intArrayOf(Color.argb(120, 240, 106, 120), Color.argb(0, 240, 106, 120)),
+        null, Shader.TileMode.CLAMP
+      )
+    }
+    canvas.drawCircle(sx(74f), sy(56f), 11f * s, blushR)
+
+    val ink = Color.parseColor("#3D220B")
+    when (emojiId) {
+      "lip_bite" -> {
+        canvas.drawArc(RectF(sx(22f), sy(30f), sx(42f), sy(41f)), 200f, 140f, false, strokePaint(ink, 2.8f * s))
+        canvas.drawArc(RectF(sx(58f), sy(26f), sx(78f), sy(37f)), 200f, 140f, false, strokePaint(ink, 2.8f * s))
+        canvas.drawCircle(sx(33f), sy(45f), 4.8f * s, fillPaint(Color.WHITE))
+        canvas.drawCircle(sx(34f), sy(45.5f), 3.4f * s, fillPaint(ink))
+        canvas.drawCircle(sx(67f), sy(45f), 4.8f * s, fillPaint(Color.WHITE))
+        canvas.drawCircle(sx(66f), sy(45.5f), 3.4f * s, fillPaint(ink))
+        canvas.drawOval(RectF(sx(32f), sy(58f), sx(68f), sy(77f)), fillPaint(Color.parseColor("#E6264E")))
+        canvas.drawRoundRect(RectF(sx(50f), sy(62f), sx(63f), sy(69f)), 2f * s, 2f * s, fillPaint(Color.WHITE))
+        canvas.drawOval(RectF(sx(38f), sy(69f), sx(50f), sy(74f)), fillPaint(Color.argb(145, 255, 255, 255)))
+        drawHeartShape(canvas, sx(81f), sy(22f), 9.5f * s, Color.parseColor("#E53955"), true)
+      }
+      "fire_desire" -> {
+        canvas.drawOval(RectF(sx(38f), sy(6f), sx(62f), sy(30f)), fillPaint(Color.parseColor("#FF6B2B")))
+        canvas.drawOval(RectF(sx(43f), sy(12f), sx(57f), sy(26f)), fillPaint(Color.parseColor("#FFE066")))
+        canvas.drawLine(sx(22f), sy(38f), sx(42f), sy(43f), strokePaint(Color.parseColor("#4D1912"), 3.2f * s))
+        canvas.drawLine(sx(78f), sy(38f), sx(58f), sy(43f), strokePaint(Color.parseColor("#4D1912"), 3.2f * s))
+        canvas.drawCircle(sx(33f), sy(49f), 5.5f * s, fillPaint(Color.WHITE))
+        canvas.drawCircle(sx(34f), sy(49f), 3.2f * s, fillPaint(Color.parseColor("#36110D")))
+        canvas.drawCircle(sx(67f), sy(49f), 5.5f * s, fillPaint(Color.WHITE))
+        canvas.drawCircle(sx(66f), sy(49f), 3.2f * s, fillPaint(Color.parseColor("#36110D")))
+        canvas.drawArc(RectF(sx(34f), sy(56f), sx(68f), sy(73f)), 10f, 145f, false, strokePaint(Color.parseColor("#4D1912"), 3.2f * s))
+      }
+      "wink_kiss" -> {
+        canvas.drawOval(RectF(sx(27f), sy(37f), sx(39f), sy(53f)), fillPaint(ink))
+        canvas.drawCircle(sx(31f), sy(42f), 2.2f * s, fillPaint(Color.WHITE))
+        canvas.drawArc(RectF(sx(58f), sy(39f), sx(76f), sy(52f)), 195f, 150f, false, strokePaint(ink, 3.6f * s))
+        canvas.drawOval(RectF(sx(44f), sy(61f), sx(57f), sy(74f)), strokePaint(Color.parseColor("#B81D3B"), 3.5f * s))
+        drawHeartShape(canvas, sx(79f), sy(58f), 11f * s, Color.parseColor("#E53955"), true)
+      }
+      "pout_trip" -> {
+        canvas.drawLine(sx(22f), sy(34f), sx(42f), sy(40f), strokePaint(Color.parseColor("#4D1912"), 3.5f * s))
+        canvas.drawLine(sx(78f), sy(34f), sx(58f), sy(40f), strokePaint(Color.parseColor("#4D1912"), 3.5f * s))
+        canvas.drawCircle(sx(33f), sy(48f), 5.2f * s, fillPaint(ink))
+        canvas.drawCircle(sx(67f), sy(48f), 5.2f * s, fillPaint(ink))
+        canvas.drawArc(RectF(sx(34f), sy(62f), sx(66f), sy(77f)), 200f, 140f, false, strokePaint(Color.parseColor("#4D1912"), 3.4f * s))
+      }
+      "sleepy_head" -> {
+        canvas.drawArc(RectF(sx(23f), sy(42f), sx(43f), sy(54f)), 15f, 150f, false, strokePaint(ink, 3.4f * s))
+        canvas.drawArc(RectF(sx(57f), sy(42f), sx(77f), sy(54f)), 15f, 150f, false, strokePaint(ink, 3.4f * s))
+        canvas.drawOval(RectF(sx(44f), sy(60f), sx(56f), sy(74f)), fillPaint(Color.parseColor("#6B3715")))
+        val zp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+          color = Color.parseColor("#2B548A")
+          textSize = 15f * s
+          isFakeBoldText = true
+        }
+        canvas.drawText("Zzz", sx(62f), sy(24f), zp)
+      }
+      "miss_you", "needy_eyes" -> {
+        canvas.drawCircle(sx(33f), sy(47f), 9.2f * s, fillPaint(Color.parseColor("#2A1707")))
+        canvas.drawCircle(sx(30f), sy(43.5f), 3.2f * s, fillPaint(Color.WHITE))
+        canvas.drawCircle(sx(67f), sy(47f), 9.2f * s, fillPaint(Color.parseColor("#2A1707")))
+        canvas.drawCircle(sx(64f), sy(43.5f), 3.2f * s, fillPaint(Color.WHITE))
+        canvas.drawArc(RectF(sx(37f), sy(63f), sx(63f), sy(78f)), 200f, 140f, false, strokePaint(ink, 3.0f * s))
+      }
+      "low_battery" -> {
+        canvas.drawLine(sx(24f), sy(46f), sx(42f), sy(46f), strokePaint(ink, 3.5f * s))
+        canvas.drawLine(sx(58f), sy(46f), sx(76f), sy(46f), strokePaint(ink, 3.5f * s))
+        canvas.drawArc(RectF(sx(38f), sy(62f), sx(62f), sy(75f)), 200f, 140f, false, strokePaint(ink, 3.0f * s))
+        canvas.drawRoundRect(RectF(sx(59f), sy(70f), sx(85f), sy(84f)), 3f * s, 3f * s, fillPaint(Color.parseColor("#FAF7F0")))
+        canvas.drawRoundRect(RectF(sx(59f), sy(70f), sx(85f), sy(84f)), 3f * s, 3f * s, strokePaint(ink, 1.4f * s))
+        canvas.drawRect(sx(62f), sy(73f), sx(69f), sy(81f), fillPaint(Color.parseColor("#B33A2E")))
+      }
+      else -> {
+        // Default / heart_eyes / warm_hug / shy_flirt / melt_love / goofy_tongue / coffee_coma / hungry_drool
+        drawHeartShape(canvas, sx(33f), sy(44f), 14f * s, Color.parseColor("#E52E4D"), true)
+        drawHeartShape(canvas, sx(67f), sy(44f), 14f * s, Color.parseColor("#E52E4D"), true)
+        val smile = Path().apply {
+          moveTo(sx(30f), sy(61f))
+          quadTo(sx(50f), sy(83f), sx(70f), sy(61f))
+          close()
+        }
+        canvas.drawPath(smile, fillPaint(Color.parseColor("#7A1D1B")))
+        canvas.drawArc(RectF(sx(34f), sy(58f), sx(66f), sy(67f)), 10f, 160f, false, strokePaint(Color.WHITE, 2.8f * s))
+      }
+    }
+    return bmp
   }
 
   fun drawAvatarArtwork(
     partner: AvatarSpec,
     me: AvatarSpec,
+    partnerMoodEmoji: String,
     isUnder100m: Boolean,
-    widthPx: Int = 220,
-    heightPx: Int = 154
+    widthPx: Int = 180,
+    heightPx: Int = 160
   ): Bitmap {
     val bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bmp)
 
     if (isUnder100m) {
-      // Tip 1 CoupleHug (<100m): leaning toward each other + glowing hearts
-      val r = heightPx * 0.38f
+      val r = heightPx * 0.34f
       drawPerson(canvas, widthPx * 0.32f, heightPx * 0.56f, r, partner)
       drawPerson(canvas, widthPx * 0.68f, heightPx * 0.56f, r, me)
-      drawHeartShape(canvas, widthPx * 0.50f, heightPx * 0.20f, 15f, Color.parseColor("#C9932E"), true)
-      drawHeartShape(canvas, widthPx * 0.50f, heightPx * 0.20f, 15f, Color.parseColor("#FAF7F0"), false)
+      drawHeartShape(canvas, widthPx * 0.50f, heightPx * 0.22f, 14f, Color.parseColor("#C9932E"), true)
     } else {
-      // İlk Tasarım hero: Partner Tip 1 avatar + overlapping mini me badge on bottom-left
-      drawPerson(canvas, widthPx * 0.56f, heightPx * 0.49f, heightPx * 0.46f, partner)
-      val miniR = heightPx * 0.22f
-      val miniCx = widthPx * 0.22f
-      val miniCy = heightPx * 0.74f
-      canvas.drawCircle(miniCx, miniCy, miniR + 3f, fillPaint(Color.parseColor("#FAF7F0")))
-      drawPerson(canvas, miniCx, miniCy, miniR, me)
+      drawPerson(canvas, widthPx * 0.45f, heightPx * 0.54f, heightPx * 0.41f, partner)
+      val badgeSize = (heightPx * 0.42f).toInt().coerceAtLeast(42)
+      val emojiBmp = drawMoodEmoji3D(partnerMoodEmoji, badgeSize)
+      canvas.drawBitmap(emojiBmp, widthPx - badgeSize - 2f, 4f, null)
     }
 
     return bmp
   }
 
-  fun drawSingleAvatarArtwork(spec: AvatarSpec, sizePx: Int = 112): Bitmap {
-    val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+  fun drawMiniMap(
+    meLat: Double,
+    meLng: Double,
+    partnerLat: Double,
+    partnerLng: Double,
+    myName: String,
+    partnerName: String,
+    shortDistance: String,
+    isUnder100m: Boolean,
+    bothReady: Boolean,
+    widthPx: Int = 520,
+    heightPx: Int = 190
+  ): Bitmap {
+    val bmp = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bmp)
-    drawPerson(canvas, sizePx * 0.5f, sizePx * 0.5f, sizePx * 0.47f, spec)
+    val w = widthPx.toFloat()
+    val h = heightPx.toFloat()
+
+    val clipPath = Path().apply { addRoundRect(RectF(0f, 0f, w, h), 18f, 18f, Path.Direction.CW) }
+    canvas.save()
+    canvas.clipPath(clipPath)
+
+    // Warm paper map ground
+    canvas.drawRect(0f, 0f, w, h, fillPaint(Color.parseColor("#ECE5D5")))
+
+    // Soft park blocks
+    val parkPaint = fillPaint(Color.parseColor("#D8E3D0"))
+    canvas.drawRoundRect(RectF(w * 0.05f, h * 0.14f, w * 0.28f, h * 0.52f), 14f, 14f, parkPaint)
+    canvas.drawRoundRect(RectF(w * 0.66f, h * 0.48f, w * 0.94f, h * 0.88f), 16f, 16f, parkPaint)
+
+    // Street grid & avenues
+    val minorRoad = strokePaint(Color.parseColor("#F7F3EA"), 5f)
+    val majorRoad = strokePaint(Color.parseColor("#FAF7F0"), 9f)
+    val edgeRoad = strokePaint(Color.parseColor("#DDD4C0"), 11f)
+    for (i in 1..4) {
+      val x = w * i / 5f
+      canvas.drawLine(x, 0f, x, h, minorRoad)
+    }
+    for (j in 1..2) {
+      val y = h * j / 3f
+      canvas.drawLine(0f, y, w, y, minorRoad)
+    }
+    val avePath = Path().apply {
+      moveTo(0f, h * 0.72f)
+      cubicTo(w * 0.3f, h * 0.66f, w * 0.58f, h * 0.28f, w, h * 0.36f)
+    }
+    canvas.drawPath(avePath, edgeRoad)
+    canvas.drawPath(avePath, majorRoad)
+
+    // Project real coordinates into padded box
+    val padX = w * 0.20f
+    val padY = h * 0.30f
+    val spanLat = kotlin.math.abs(meLat - partnerLat)
+    val spanLng = kotlin.math.abs(meLng - partnerLng)
+    val safeSpanLat = max(spanLat, 0.004)
+    val safeSpanLng = max(spanLng, 0.006)
+    val midLat = (meLat + partnerLat) / 2.0
+    val midLng = (meLng + partnerLng) / 2.0
+
+    fun toPoint(lat: Double, lng: Double): Pair<Float, Float> {
+      val nx = ((lng - midLng) / (safeSpanLng * 1.45)).toFloat().coerceIn(-0.5f, 0.5f)
+      val ny = (-(lat - midLat) / (safeSpanLat * 1.45)).toFloat().coerceIn(-0.5f, 0.5f)
+      return Pair(w * 0.5f + nx * (w - padX * 2f), h * 0.54f + ny * (h - padY * 2f))
+    }
+
+    val (meX, meY) = if (bothReady && !isUnder100m) toPoint(meLat, meLng) else Pair(w * 0.26f, h * 0.60f)
+    val (ptX, ptY) = if (bothReady && !isUnder100m) toPoint(partnerLat, partnerLng) else Pair(w * 0.74f, h * 0.48f)
+
+    if (isUnder100m) {
+      val midX = w * 0.5f
+      val midY = h * 0.56f
+      canvas.drawCircle(midX, midY, 34f, fillPaint(Color.argb(46, 63, 125, 92)))
+      canvas.drawCircle(midX, midY, 22f, fillPaint(Color.parseColor("#3F7D5C")))
+      canvas.drawCircle(midX, midY, 22f, strokePaint(Color.parseColor("#FAF7F0"), 3.5f))
+      drawHeartShape(canvas, midX, midY + 1f, 11f, Color.parseColor("#FAF7F0"), true)
+    } else {
+      // Dashed navy route line
+      val routePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 3.5f
+        color = Color.parseColor("#2B548A")
+        pathEffect = DashPathEffect(floatArrayOf(10f, 8f), 0f)
+        strokeCap = Paint.Cap.ROUND
+      }
+      val route = Path().apply {
+        moveTo(meX, meY)
+        quadTo((meX + ptX) * 0.5f, min(meY, ptY) - 24f, ptX, ptY)
+      }
+      canvas.drawPath(route, routePaint)
+
+      // My pin (navy)
+      canvas.drawCircle(meX, meY, 15f, fillPaint(Color.argb(45, 43, 84, 138)))
+      canvas.drawCircle(meX, meY, 9f, fillPaint(Color.parseColor("#2B548A")))
+      canvas.drawCircle(meX, meY, 9f, strokePaint(Color.parseColor("#FAF7F0"), 2.8f))
+
+      // Partner pin (honey gold)
+      canvas.drawCircle(ptX, ptY, 15f, fillPaint(Color.argb(55, 201, 147, 46)))
+      canvas.drawCircle(ptX, ptY, 9f, fillPaint(Color.parseColor("#C9932E")))
+      canvas.drawCircle(ptX, ptY, 9f, strokePaint(Color.parseColor("#FAF7F0"), 2.8f))
+
+      // Short pin labels
+      val labelBg = fillPaint(Color.argb(230, 250, 247, 240))
+      val labelTxt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#182538")
+        textSize = 15f
+        isFakeBoldText = true
+      }
+      val meShort = myName.take(10)
+      val ptShort = partnerName.take(10)
+      val meTw = labelTxt.measureText(meShort)
+      val ptTw = labelTxt.measureText(ptShort)
+      canvas.drawRoundRect(RectF(meX - meTw / 2f - 8f, meY + 13f, meX + meTw / 2f + 8f, meY + 34f), 8f, 8f, labelBg)
+      canvas.drawText(meShort, meX - meTw / 2f, meY + 28.5f, labelTxt)
+      canvas.drawRoundRect(RectF(ptX - ptTw / 2f - 8f, ptY + 13f, ptX + ptTw / 2f + 8f, ptY + 34f), 8f, 8f, labelBg)
+      canvas.drawText(ptShort, ptX - ptTw / 2f, ptY + 28.5f, labelTxt)
+    }
+
+    // Top-left "CANLI HARİTA" badge
+    val tagBg = fillPaint(Color.argb(235, 250, 247, 240))
+    val tagBorder = strokePaint(Color.argb(40, 24, 37, 56), 1.5f)
+    val tagRect = RectF(14f, 12f, 148f, 38f)
+    canvas.drawRoundRect(tagRect, 10f, 10f, tagBg)
+    canvas.drawRoundRect(tagRect, 10f, 10f, tagBorder)
+    canvas.drawCircle(29f, 25f, 4.5f, fillPaint(Color.parseColor("#3F7D5C")))
+    val tagText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = Color.parseColor("#182538")
+      textSize = 13.5f
+      isFakeBoldText = true
+    }
+    canvas.drawText("CANLI HARİTA", 40f, 29.5f, tagText)
+
+    // Top-right distance badge
+    val distLabel = if (isUnder100m) "Yan yana" else shortDistance
+    val distPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = Color.parseColor("#7A5714")
+      textSize = 14f
+      isFakeBoldText = true
+    }
+    val dtw = distPaint.measureText(distLabel)
+    val dRect = RectF(w - dtw - 34f, 12f, w - 14f, 38f)
+    canvas.drawRoundRect(dRect, 10f, 10f, fillPaint(Color.parseColor("#F4E9C8")))
+    canvas.drawText(distLabel, w - dtw - 24f, 29.5f, distPaint)
+
+    canvas.restore()
     return bmp
   }
 
@@ -1099,14 +1346,7 @@ object IkimizWidgetArtwork {
         "L" -> path.lineTo(nextF() * sx, nextF() * sy)
         "l" -> path.rLineTo(nextF() * sx, nextF() * sy)
         "Q" -> path.quadTo(nextF() * sx, nextF() * sy, nextF() * sx, nextF() * sy)
-        "C" -> path.cubicTo(
-          nextF() * sx,
-          nextF() * sy,
-          nextF() * sx,
-          nextF() * sy,
-          nextF() * sx,
-          nextF() * sy
-        )
+        "C" -> path.cubicTo(nextF() * sx, nextF() * sy, nextF() * sx, nextF() * sy, nextF() * sx, nextF() * sy)
         else -> i++
       }
     }
@@ -1116,6 +1356,7 @@ object IkimizWidgetArtwork {
   fun drawMiniCanvas(
     strokesJson: JSONArray?,
     textsJson: JSONArray?,
+    stampsJson: JSONArray?,
     showInitialArt: Boolean,
     widthPx: Int = 240,
     heightPx: Int = 128
@@ -1125,7 +1366,6 @@ object IkimizWidgetArtwork {
     val bgRect = RectF(0f, 0f, widthPx.toFloat(), heightPx.toFloat())
     canvas.drawRoundRect(bgRect, 14f, 14f, fillPaint(Color.parseColor("#FAF6EC")))
 
-    // Notebook dots
     val dotPaint = fillPaint(Color.parseColor("#DDD3BF"))
     var y = 14f
     while (y < heightPx - 8f) {
@@ -1153,8 +1393,51 @@ object IkimizWidgetArtwork {
         if (d.isBlank()) continue
         val color = parseColorSafe(item.optString("color"), Color.parseColor("#2B548A"))
         val w = (item.optDouble("width", 4.0).toFloat() * sx * 1.1f).coerceIn(1.8f, 9f)
-        val p = parsePath(d, sx, sy)
-        canvas.drawPath(p, strokePaint(color, w))
+        canvas.drawPath(parsePath(d, sx, sy), strokePaint(color, w))
+      }
+    }
+
+    if (stampsJson != null) {
+      val count = stampsJson.length().coerceAtMost(12)
+      for (idx in 0 until count) {
+        val item = stampsJson.optJSONObject(idx) ?: continue
+        val kind = item.optString("kind", "heart")
+        val cx = (item.optDouble("cx", 190.0).toFloat() * sx).coerceIn(14f, widthPx - 14f)
+        val cy = (item.optDouble("cy", 130.0).toFloat() * sy).coerceIn(14f, heightPx - 14f)
+        when (kind) {
+          "cherry" -> {
+            canvas.drawCircle(cx - 5f, cy + 4f, 5.5f, fillPaint(Color.parseColor("#C23B4B")))
+            canvas.drawCircle(cx + 5f, cy + 3f, 5.5f, fillPaint(Color.parseColor("#D44658")))
+            canvas.drawLine(cx - 4f, cy - 1f, cx + 1f, cy - 10f, strokePaint(Color.parseColor("#4F7D42"), 2f))
+            canvas.drawLine(cx + 4f, cy - 2f, cx + 1f, cy - 10f, strokePaint(Color.parseColor("#4F7D42"), 2f))
+          }
+          "avocado" -> {
+            canvas.drawOval(RectF(cx - 7f, cy - 9f, cx + 7f, cy + 9f), fillPaint(Color.parseColor("#6E9E47")))
+            canvas.drawCircle(cx, cy + 2f, 3.6f, fillPaint(Color.parseColor("#7A4929")))
+          }
+          "tangerine" -> {
+            canvas.drawCircle(cx, cy, 7f, fillPaint(Color.parseColor("#EE8426")))
+            canvas.drawOval(RectF(cx + 1f, cy - 11f, cx + 8f, cy - 5f), fillPaint(Color.parseColor("#4F8B46")))
+          }
+          "caterpillar" -> {
+            for (k in 0..3) {
+              canvas.drawCircle(cx - 9f + k * 6f, cy + sin(k.toDouble()).toFloat() * 2f, 4f, fillPaint(Color.parseColor("#6FA848")))
+            }
+          }
+          "star" -> {
+            val sp = Path()
+            for (p in 0..9) {
+              val ang = Math.PI / 5.0 * p - Math.PI / 2.0
+              val r = if (p % 2 == 0) 9f else 4f
+              val px = cx + (cos(ang) * r).toFloat()
+              val py = cy + (sin(ang) * r).toFloat()
+              if (p == 0) sp.moveTo(px, py) else sp.lineTo(px, py)
+            }
+            sp.close()
+            canvas.drawPath(sp, fillPaint(Color.parseColor("#C9932E")))
+          }
+          else -> drawHeartShape(canvas, cx, cy, 8f, parseColorSafe(item.optString("color"), Color.parseColor("#C9932E")), true)
+        }
       }
     }
 
@@ -1169,7 +1452,7 @@ object IkimizWidgetArtwork {
         val ty = (item.optDouble("y", 110.0).toFloat() * sy).coerceIn(18f, heightPx - 10f)
         val txtPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
           this.color = color
-          textSize = 15f
+          textSize = 14f
           isFakeBoldText = true
         }
         canvas.drawText(text, tx, ty, txtPaint)
@@ -1177,6 +1460,243 @@ object IkimizWidgetArtwork {
     }
 
     return bmp
+  }
+}
+`,
+  'IkimizWidgetRemoteSync.kt': `package ${PACKAGE_NAME}.widget
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.SystemClock
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+object IkimizWidgetRemoteSync {
+  const val ACTION_REFRESH_NOW = "${ACTION_REFRESH_NOW}"
+  private const val STATE_FILE = "ikimiz_widget_state.json"
+  private const val META_MARKER = "__IKMZ__:"
+  private val executor = Executors.newSingleThreadExecutor()
+
+  private fun findStateFile(context: Context): File? {
+    val candidates = listOf(
+      File(context.filesDir, STATE_FILE),
+      File(context.noBackupFilesDir, STATE_FILE)
+    ).filter { it.exists() && it.isFile }
+    return candidates.maxByOrNull { it.lastModified() }
+  }
+
+  private fun httpGetJson(urlString: String, anonKey: String, accessToken: String?): String? {
+    var conn: HttpURLConnection? = null
+    return try {
+      conn = URL(urlString).openConnection() as HttpURLConnection
+      conn.requestMethod = "GET"
+      conn.connectTimeout = 4500
+      conn.readTimeout = 4500
+      conn.setRequestProperty("apikey", anonKey)
+      val bearer = if (!accessToken.isNullOrBlank()) accessToken else anonKey
+      conn.setRequestProperty("Authorization", "Bearer $bearer")
+      conn.setRequestProperty("Accept", "application/json")
+      if (conn.responseCode in 200..299) {
+        conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+      } else {
+        null
+      }
+    } catch (_: Throwable) {
+      null
+    } finally {
+      conn?.disconnect()
+    }
+  }
+
+  private fun distanceKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+    val r = 6371.0
+    val dLat = Math.toRadians(lat2 - lat1)
+    val dLon = Math.toRadians(lon2 - lon1)
+    val a = sin(dLat / 2) * sin(dLat / 2) +
+      cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) *
+      sin(dLon / 2) * sin(dLon / 2)
+    return r * 2 * atan2(sqrt(a), sqrt(1 - a))
+  }
+
+  private fun formatDistance(km: Double): String {
+    return when {
+      km < 0.1 -> "\${max(15, (km * 1000).roundToInt())} m"
+      km < 1.0 -> "\${(km * 1000).roundToInt()} m"
+      else -> "\${String.format(java.util.Locale.US, "%.1f", km).replace('.', ',')} km"
+    }
+  }
+
+  fun schedulePeriodicSync(context: Context) {
+    try {
+      val alarm = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+      val intent = Intent(context, IkimizWidget4x2Provider::class.java).apply {
+        action = ACTION_REFRESH_NOW
+      }
+      val pi = PendingIntent.getBroadcast(
+        context, 4901, intent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+      )
+      alarm.setInexactRepeating(
+        AlarmManager.ELAPSED_REALTIME,
+        SystemClock.elapsedRealtime() + 900_000L,
+        900_000L,
+        pi
+      )
+    } catch (_: Throwable) {
+    }
+  }
+
+  fun syncFromSupabaseAsync(
+    context: Context,
+    pendingResult: BroadcastReceiver.PendingResult? = null
+  ) {
+    val appCtx = context.applicationContext
+    executor.execute {
+      try {
+        val stateFile = findStateFile(appCtx) ?: return@execute
+        val obj = JSONObject(stateFile.readText(Charsets.UTF_8))
+        val supabaseUrl = obj.optString("supabaseUrl", "").trimEnd('/')
+        val anonKey = obj.optString("supabaseAnonKey", "")
+        val coupleId = obj.optString("coupleId", "")
+        val accessToken = obj.optString("accessToken", "")
+        val myRole = obj.optString("myRole", "partner_a")
+        val partnerRole = if (myRole == "partner_a") "partner_b" else "partner_a"
+
+        if (supabaseUrl.isBlank() || anonKey.isBlank() || coupleId.isBlank()) {
+          IkimizWidgetUpdater.updateAll(appCtx)
+          return@execute
+        }
+
+        val profilesRaw = httpGetJson(
+          "\$supabaseUrl/rest/v1/profiles?couple_id=eq.\$coupleId&select=role,name,hair_style,hair_color,shirt_color,activity,feeling_text,lat,lng",
+          anonKey, accessToken
+        )
+        if (!profilesRaw.isNullOrBlank()) {
+          val arr = JSONArray(profilesRaw)
+          var meLat = obj.optDouble("meLat", 36.86644)
+          var meLng = obj.optDouble("meLng", 30.63031)
+          var ptLat = obj.optDouble("partnerLat", 36.88694)
+          var ptLng = obj.optDouble("partnerLng", 30.70333)
+          var meGps = false
+          var ptGps = false
+
+          for (i in 0 until arr.length()) {
+            val row = arr.optJSONObject(i) ?: continue
+            val role = row.optString("role", "")
+            val rawFeeling = row.optString("feeling_text", "")
+            val markerIdx = rawFeeling.indexOf(META_MARKER)
+            val plainFeeling = if (markerIdx >= 0) rawFeeling.substring(0, markerIdx).trim() else rawFeeling.trim()
+            val metaObj = if (markerIdx >= 0) {
+              try { JSONObject(rawFeeling.substring(markerIdx + META_MARKER.length)) } catch (_: Throwable) { null }
+            } else null
+
+            if (role == partnerRole) {
+              val name = row.optString("name", "")
+              if (name.isNotBlank()) obj.put("partnerName", name)
+              val act = row.optString("activity", "")
+              if (act.isNotBlank()) obj.put("partnerActivity", act)
+              if (plainFeeling.isNotBlank()) obj.put("partnerFeeling", plainFeeling)
+              if (!row.isNull("lat")) ptLat = row.optDouble("lat", ptLat)
+              if (!row.isNull("lng")) ptLng = row.optDouble("lng", ptLng)
+              ptGps = metaObj?.optBoolean("gps", ptGps) ?: ptGps
+              val emoji = metaObj?.optString("em", "")
+              if (!emoji.isNullOrBlank()) obj.put("partnerMoodEmoji", emoji)
+              val av = obj.optJSONObject("partnerAvatar") ?: JSONObject()
+              av.put("hairStyle", metaObj?.optString("hs", row.optString("hair_style", "curly")) ?: "curly")
+              av.put("hairColor", row.optString("hair_color", av.optString("hairColor", "#2C221E")))
+              av.put("shirtColor", row.optString("shirt_color", av.optString("shirtColor", "#1E3A5F")))
+              av.put("glasses", metaObj?.optString("gl", av.optString("glasses", "none")) ?: "none")
+              obj.put("partnerAvatar", av)
+            } else if (role == myRole) {
+              if (!row.isNull("lat")) meLat = row.optDouble("lat", meLat)
+              if (!row.isNull("lng")) meLng = row.optDouble("lng", meLng)
+              meGps = metaObj?.optBoolean("gps", meGps) ?: meGps
+              val emoji = metaObj?.optString("em", "")
+              if (!emoji.isNullOrBlank()) obj.put("myMoodEmoji", emoji)
+            }
+          }
+
+          obj.put("meLat", meLat)
+          obj.put("meLng", meLng)
+          obj.put("partnerLat", ptLat)
+          obj.put("partnerLng", ptLng)
+          val bothReady = meGps && ptGps
+          obj.put("bothLocationsReady", bothReady)
+          if (bothReady) {
+            val dKm = distanceKm(meLat, meLng, ptLat, ptLng)
+            val shortD = formatDistance(dKm)
+            val under100 = dKm <= 0.1
+            obj.put("isUnder100m", under100)
+            obj.put("shortDistance", shortD)
+            obj.put("distanceLabel", if (under100) "\$shortD · Yan yana" else "Aranızda \$shortD")
+          }
+        }
+
+        val couplesRaw = httpGetJson(
+          "\$supabaseUrl/rest/v1/couples?id=eq.\$coupleId&select=streak_days",
+          anonKey, accessToken
+        )
+        if (!couplesRaw.isNullOrBlank()) {
+          val cArr = JSONArray(couplesRaw)
+          if (cArr.length() > 0) {
+            val cRow = cArr.optJSONObject(0)
+            if (cRow != null && cRow.has("streak_days")) {
+              obj.put("streakDays", cRow.optInt("streak_days", obj.optInt("streakDays", 0)))
+            }
+          }
+        }
+
+        val canvasRaw = httpGetJson(
+          "\$supabaseUrl/rest/v1/canvas_notes?couple_id=eq.\$coupleId&select=author_name,strokes_json,texts_json,stamps_json",
+          anonKey, accessToken
+        )
+        if (!canvasRaw.isNullOrBlank()) {
+          val nArr = JSONArray(canvasRaw)
+          if (nArr.length() > 0) {
+            val nRow = nArr.optJSONObject(0)
+            if (nRow != null) {
+              val author = nRow.optString("author_name", "")
+              if (author.isNotBlank()) obj.put("drawingAuthor", author)
+              val strokes = nRow.optJSONArray("strokes_json")
+              if (strokes != null) {
+                obj.put("canvasShowInitialArt", strokes.length() == 0)
+              }
+              val texts = nRow.optJSONArray("texts_json")
+              if (texts != null) obj.put("canvasTexts", texts)
+              val stamps = nRow.optJSONArray("stamps_json")
+              if (stamps != null) obj.put("canvasStamps", stamps)
+            }
+          }
+        }
+
+        obj.put("updatedAt", System.currentTimeMillis())
+        stateFile.writeText(obj.toString(), Charsets.UTF_8)
+        IkimizWidgetUpdater.updateAll(appCtx)
+      } catch (_: Throwable) {
+        try {
+          IkimizWidgetUpdater.updateAll(appCtx)
+        } catch (_: Throwable) {
+        }
+      } finally {
+        try {
+          pendingResult?.finish()
+        } catch (_: Throwable) {
+        }
+      }
+    }
   }
 }
 `,
@@ -1202,20 +1722,25 @@ object IkimizWidgetUpdater {
     val myName: String,
     val partnerActivity: String,
     val partnerFeeling: String,
-    val partnerStepsFormatted: String,
-    val myStepsFormatted: String,
+    val partnerMoodEmoji: String,
     val distanceLabel: String,
     val shortDistance: String,
     val badgeLabel: String,
     val drawingAuthor: String,
     val isUnder100m: Boolean,
+    val bothLocationsReady: Boolean,
+    val meLat: Double,
+    val meLng: Double,
+    val partnerLat: Double,
+    val partnerLng: Double,
     val partnerPressedToday: Boolean,
     val mePressedToday: Boolean,
     val partnerAvatar: IkimizWidgetArtwork.AvatarSpec,
     val myAvatar: IkimizWidgetArtwork.AvatarSpec,
     val canvasShowInitialArt: Boolean,
     val canvasStrokes: JSONArray?,
-    val canvasTexts: JSONArray?
+    val canvasTexts: JSONArray?,
+    val canvasStamps: JSONArray?
   )
 
   private fun parseAvatar(obj: JSONObject?, defaultGender: String): IkimizWidgetArtwork.AvatarSpec {
@@ -1242,22 +1767,27 @@ object IkimizWidgetUpdater {
         return Snapshot(
           partnerName = obj.optString("partnerName", "Sevgilim").ifBlank { "Sevgilim" },
           myName = obj.optString("myName", "Sen").ifBlank { "Sen" },
-          partnerActivity = obj.optString("partnerActivity", "Ders çalışıyor").ifBlank { "Ders çalışıyor" },
+          partnerActivity = obj.optString("partnerActivity", "Seni düşünüyor").ifBlank { "Seni düşünüyor" },
           partnerFeeling = obj.optString("partnerFeeling", "Seni özledi").ifBlank { "Seni özledi" },
-          partnerStepsFormatted = obj.optString("partnerStepsFormatted", "0").ifBlank { "0" },
-          myStepsFormatted = obj.optString("myStepsFormatted", "0").ifBlank { "0" },
+          partnerMoodEmoji = obj.optString("partnerMoodEmoji", "kiss_lips").ifBlank { "kiss_lips" },
           distanceLabel = obj.optString("distanceLabel", "İkimiz · Bağlı").ifBlank { "İkimiz · Bağlı" },
           shortDistance = obj.optString("shortDistance", "Bağlı").ifBlank { "Bağlı" },
           badgeLabel = obj.optString("badgeLabel", "1. gün").ifBlank { "1. gün" },
           drawingAuthor = obj.optString("drawingAuthor", "Ortak not").ifBlank { "Ortak not" },
           isUnder100m = obj.optBoolean("isUnder100m", false),
+          bothLocationsReady = obj.optBoolean("bothLocationsReady", false),
+          meLat = obj.optDouble("meLat", 36.86644),
+          meLng = obj.optDouble("meLng", 30.63031),
+          partnerLat = obj.optDouble("partnerLat", 36.88694),
+          partnerLng = obj.optDouble("partnerLng", 30.70333),
           partnerPressedToday = obj.optBoolean("partnerPressedToday", false),
           mePressedToday = obj.optBoolean("mePressedToday", false),
           partnerAvatar = parseAvatar(obj.optJSONObject("partnerAvatar"), "female"),
           myAvatar = parseAvatar(obj.optJSONObject("myAvatar"), "male"),
           canvasShowInitialArt = obj.optBoolean("canvasShowInitialArt", true),
           canvasStrokes = obj.optJSONArray("canvasStrokes"),
-          canvasTexts = obj.optJSONArray("canvasTexts")
+          canvasTexts = obj.optJSONArray("canvasTexts"),
+          canvasStamps = obj.optJSONArray("canvasStamps")
         )
       } catch (_: Throwable) {
       }
@@ -1268,20 +1798,25 @@ object IkimizWidgetUpdater {
       myName = "Sen",
       partnerActivity = "Bağlanmaya hazır",
       partnerFeeling = "Seni özledi",
-      partnerStepsFormatted = "0",
-      myStepsFormatted = "0",
+      partnerMoodEmoji = "kiss_lips",
       distanceLabel = "İkimiz · Bağlı",
       shortDistance = "Hazır",
       badgeLabel = "1. gün",
       drawingAuthor = "Ortak not",
       isUnder100m = false,
+      bothLocationsReady = false,
+      meLat = 36.86644,
+      meLng = 30.63031,
+      partnerLat = 36.88694,
+      partnerLng = 30.70333,
       partnerPressedToday = false,
       mePressedToday = false,
       partnerAvatar = IkimizWidgetArtwork.AvatarSpec(gender = "female"),
       myAvatar = IkimizWidgetArtwork.AvatarSpec(gender = "male"),
       canvasShowInitialArt = true,
       canvasStrokes = null,
-      canvasTexts = null
+      canvasTexts = null,
+      canvasStamps = null
     )
   }
 
@@ -1307,6 +1842,18 @@ object IkimizWidgetUpdater {
     )
   }
 
+  private fun refreshBroadcastPendingIntent(context: Context): PendingIntent {
+    val intent = Intent(context, IkimizWidget4x2Provider::class.java).apply {
+      action = IkimizWidgetRemoteSync.ACTION_REFRESH_NOW
+    }
+    return PendingIntent.getBroadcast(
+      context,
+      4902,
+      intent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+  }
+
   fun updateAll(context: Context) {
     try {
       val manager = AppWidgetManager.getInstance(context) ?: return
@@ -1316,11 +1863,19 @@ object IkimizWidgetUpdater {
       val openMapPi = deepLinkPendingIntent(context, 4102, "ikimiz://open?tab=map")
       val nudgePi = deepLinkPendingIntent(context, 4103, "ikimiz://nudge")
       val openCanvasPi = deepLinkPendingIntent(context, 4104, "ikimiz://open?tab=draw")
+      val heartPi = deepLinkPendingIntent(context, 4105, "ikimiz://heart")
+      val refreshPi = refreshBroadcastPendingIntent(context)
 
-      val heartLabel = when {
-        snap.mePressedToday && snap.partnerPressedToday -> "♥ 2/2"
-        snap.mePressedToday || snap.partnerPressedToday -> "♡ 1/2"
-        else -> "♡ Kalp"
+      val heartLabelLong = when {
+        snap.mePressedToday && snap.partnerPressedToday -> "♥ Seri tamam · 2/2"
+        snap.mePressedToday -> "♥ Kalbin bırakıldı · 1/2"
+        snap.partnerPressedToday -> "♡ Sıra sende · 1/2"
+        else -> "♡ Günlük kalp · 0/2"
+      }
+      val heartLabelShort = when {
+        snap.mePressedToday && snap.partnerPressedToday -> "♥ Kalp · 2/2"
+        snap.mePressedToday || snap.partnerPressedToday -> "♥ Kalp · 1/2"
+        else -> "♡ Kalp · 0/2"
       }
 
       val ids4x2 = manager.getAppWidgetIds(
@@ -1330,39 +1885,67 @@ object IkimizWidgetUpdater {
         val heroBmp = IkimizWidgetArtwork.drawAvatarArtwork(
           snap.partnerAvatar,
           snap.myAvatar,
-          snap.isUnder100m
+          snap.partnerMoodEmoji,
+          snap.isUnder100m,
+          180,
+          160
         )
         val miniCanvasBmp = IkimizWidgetArtwork.drawMiniCanvas(
           snap.canvasStrokes,
           snap.canvasTexts,
+          snap.canvasStamps,
           snap.canvasShowInitialArt,
           240,
           128
+        )
+        val miniMapBmp = IkimizWidgetArtwork.drawMiniMap(
+          snap.meLat,
+          snap.meLng,
+          snap.partnerLat,
+          snap.partnerLng,
+          snap.myName,
+          snap.partnerName,
+          snap.shortDistance,
+          snap.isUnder100m,
+          snap.bothLocationsReady,
+          520,
+          190
         )
         for (widgetId in ids4x2) {
           val views = RemoteViews(context.packageName, R.layout.widget_ikimiz_4x2)
           views.setTextViewText(R.id.w4_distance, snap.distanceLabel)
           views.setTextViewText(R.id.w4_badge, snap.badgeLabel)
-          views.setTextViewText(
-            R.id.w4_partner_name,
-            "\${snap.partnerName} · \${snap.partnerActivity}"
-          )
-          views.setTextViewText(R.id.w4_feeling, snap.partnerFeeling)
+          views.setTextViewText(R.id.w4_partner_name, snap.partnerName)
+          views.setTextViewText(R.id.w4_activity, snap.partnerActivity)
+          views.setTextViewText(R.id.w4_btn_heart, heartLabelLong)
           views.setTextViewText(R.id.w4_canvas_author, snap.drawingAuthor)
-          views.setTextViewText(R.id.w4_heart_status, heartLabel)
-          views.setTextViewText(R.id.w4_my_name, snap.myName)
-          views.setTextViewText(R.id.w4_my_steps, snap.myStepsFormatted)
-          views.setTextViewText(R.id.w4_partner_short, snap.partnerName)
-          views.setTextViewText(R.id.w4_steps, snap.partnerStepsFormatted)
           views.setImageViewBitmap(R.id.w4_avatar_img, heroBmp)
           views.setImageViewBitmap(R.id.w4_canvas_preview, miniCanvasBmp)
+          views.setImageViewBitmap(R.id.w4_map_preview, miniMapBmp)
 
           views.setOnClickPendingIntent(R.id.w4_root, openHomePi)
           views.setOnClickPendingIntent(R.id.w4_top_bar, openMapPi)
+          views.setOnClickPendingIntent(R.id.w4_btn_refresh, refreshPi)
+          views.setOnClickPendingIntent(R.id.w4_partner_panel, openHomePi)
+          views.setOnClickPendingIntent(R.id.w4_btn_heart, heartPi)
           views.setOnClickPendingIntent(R.id.w4_canvas_panel, openCanvasPi)
-          views.setOnClickPendingIntent(R.id.w4_steps_panel, openHomePi)
+          views.setOnClickPendingIntent(R.id.w4_map_panel, openMapPi)
           views.setOnClickPendingIntent(R.id.w4_btn_nudge, nudgePi)
-          views.setOnClickPendingIntent(R.id.w4_btn_canvas, openCanvasPi)
+          views.setOnClickPendingIntent(R.id.w4_btn_map, openMapPi)
+          manager.updateAppWidget(widgetId, views)
+        }
+      }
+
+      val idsMood = manager.getAppWidgetIds(
+        ComponentName(context, IkimizWidgetMoodProvider::class.java)
+      )
+      if (idsMood.isNotEmpty()) {
+        val moodBmp = IkimizWidgetArtwork.drawMoodEmoji3D(snap.partnerMoodEmoji, 160)
+        for (widgetId in idsMood) {
+          val views = RemoteViews(context.packageName, R.layout.widget_ikimiz_mood)
+          views.setImageViewBitmap(R.id.wm_emoji_img, moodBmp)
+          views.setTextViewText(R.id.wm_partner_name, snap.partnerName)
+          views.setOnClickPendingIntent(R.id.wm_root, openHomePi)
           manager.updateAppWidget(widgetId, views)
         }
       }
@@ -1371,19 +1954,19 @@ object IkimizWidgetUpdater {
         ComponentName(context, IkimizWidget2x2Provider::class.java)
       )
       if (ids2x2.isNotEmpty()) {
-        val smallAvatar = IkimizWidgetArtwork.drawSingleAvatarArtwork(snap.partnerAvatar, 112)
+        val moodSmallBmp = IkimizWidgetArtwork.drawMoodEmoji3D(snap.partnerMoodEmoji, 112)
         for (widgetId in ids2x2) {
           val views = RemoteViews(context.packageName, R.layout.widget_ikimiz_2x2)
           views.setTextViewText(R.id.w2_distance, snap.shortDistance)
           views.setTextViewText(R.id.w2_badge, snap.badgeLabel)
           views.setTextViewText(R.id.w2_partner_name, snap.partnerName)
           views.setTextViewText(R.id.w2_activity, snap.partnerActivity)
-          views.setTextViewText(R.id.w2_my_steps, "\${snap.myName} · \${snap.myStepsFormatted} adım")
-          views.setTextViewText(R.id.w2_steps, "\${snap.partnerName} · \${snap.partnerStepsFormatted} adım")
-          views.setImageViewBitmap(R.id.w2_avatar_img, smallAvatar)
+          views.setTextViewText(R.id.w2_btn_heart, heartLabelShort)
+          views.setImageViewBitmap(R.id.w2_emoji_img, moodSmallBmp)
 
           views.setOnClickPendingIntent(R.id.w2_root, openHomePi)
           views.setOnClickPendingIntent(R.id.w2_top_bar, openMapPi)
+          views.setOnClickPendingIntent(R.id.w2_btn_heart, heartPi)
           views.setOnClickPendingIntent(R.id.w2_btn_nudge, nudgePi)
           manager.updateAppWidget(widgetId, views)
         }
@@ -1396,6 +1979,7 @@ object IkimizWidgetUpdater {
         val canvasBmp = IkimizWidgetArtwork.drawMiniCanvas(
           snap.canvasStrokes,
           snap.canvasTexts,
+          snap.canvasStamps,
           snap.canvasShowInitialArt,
           260,
           190
@@ -1411,6 +1995,10 @@ object IkimizWidgetUpdater {
           manager.updateAppWidget(widgetId, views)
         }
       }
+
+      if (ids4x2.isNotEmpty() || idsMood.isNotEmpty() || ids2x2.isNotEmpty() || idsCanvas.isNotEmpty()) {
+        IkimizWidgetRemoteSync.schedulePeriodicSync(context)
+      }
     } catch (_: Throwable) {
     }
   }
@@ -1425,21 +2013,13 @@ import android.content.Intent
 import android.os.Bundle
 
 class IkimizWidget4x2Provider : AppWidgetProvider() {
-  override fun onUpdate(
-    context: Context,
-    appWidgetManager: AppWidgetManager,
-    appWidgetIds: IntArray
-  ) {
+  override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
     super.onUpdate(context, appWidgetManager, appWidgetIds)
     IkimizWidgetUpdater.updateAll(context)
+    IkimizWidgetRemoteSync.syncFromSupabaseAsync(context, goAsync())
   }
 
-  override fun onAppWidgetOptionsChanged(
-    context: Context,
-    appWidgetManager: AppWidgetManager,
-    appWidgetId: Int,
-    newOptions: Bundle
-  ) {
+  override fun onAppWidgetOptionsChanged(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
     super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
     IkimizWidgetUpdater.updateAll(context)
   }
@@ -1448,9 +2028,44 @@ class IkimizWidget4x2Provider : AppWidgetProvider() {
     super.onReceive(context, intent)
     if (
       intent.action == Intent.ACTION_BOOT_COMPLETED ||
-      intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
+      intent.action == Intent.ACTION_MY_PACKAGE_REPLACED ||
+      intent.action == IkimizWidgetRemoteSync.ACTION_REFRESH_NOW
     ) {
       IkimizWidgetUpdater.updateAll(context)
+      IkimizWidgetRemoteSync.syncFromSupabaseAsync(context, goAsync())
+    }
+  }
+}
+`,
+  'IkimizWidgetMoodProvider.kt': `package ${PACKAGE_NAME}.widget
+
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+
+class IkimizWidgetMoodProvider : AppWidgetProvider() {
+  override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+    super.onUpdate(context, appWidgetManager, appWidgetIds)
+    IkimizWidgetUpdater.updateAll(context)
+    IkimizWidgetRemoteSync.syncFromSupabaseAsync(context, goAsync())
+  }
+
+  override fun onAppWidgetOptionsChanged(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
+    super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+    IkimizWidgetUpdater.updateAll(context)
+  }
+
+  override fun onReceive(context: Context, intent: Intent) {
+    super.onReceive(context, intent)
+    if (
+      intent.action == Intent.ACTION_BOOT_COMPLETED ||
+      intent.action == Intent.ACTION_MY_PACKAGE_REPLACED ||
+      intent.action == IkimizWidgetRemoteSync.ACTION_REFRESH_NOW
+    ) {
+      IkimizWidgetUpdater.updateAll(context)
+      IkimizWidgetRemoteSync.syncFromSupabaseAsync(context, goAsync())
     }
   }
 }
@@ -1464,21 +2079,13 @@ import android.content.Intent
 import android.os.Bundle
 
 class IkimizWidget2x2Provider : AppWidgetProvider() {
-  override fun onUpdate(
-    context: Context,
-    appWidgetManager: AppWidgetManager,
-    appWidgetIds: IntArray
-  ) {
+  override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
     super.onUpdate(context, appWidgetManager, appWidgetIds)
     IkimizWidgetUpdater.updateAll(context)
+    IkimizWidgetRemoteSync.syncFromSupabaseAsync(context, goAsync())
   }
 
-  override fun onAppWidgetOptionsChanged(
-    context: Context,
-    appWidgetManager: AppWidgetManager,
-    appWidgetId: Int,
-    newOptions: Bundle
-  ) {
+  override fun onAppWidgetOptionsChanged(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
     super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
     IkimizWidgetUpdater.updateAll(context)
   }
@@ -1487,9 +2094,11 @@ class IkimizWidget2x2Provider : AppWidgetProvider() {
     super.onReceive(context, intent)
     if (
       intent.action == Intent.ACTION_BOOT_COMPLETED ||
-      intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
+      intent.action == Intent.ACTION_MY_PACKAGE_REPLACED ||
+      intent.action == IkimizWidgetRemoteSync.ACTION_REFRESH_NOW
     ) {
       IkimizWidgetUpdater.updateAll(context)
+      IkimizWidgetRemoteSync.syncFromSupabaseAsync(context, goAsync())
     }
   }
 }
@@ -1503,21 +2112,13 @@ import android.content.Intent
 import android.os.Bundle
 
 class IkimizWidgetCanvasProvider : AppWidgetProvider() {
-  override fun onUpdate(
-    context: Context,
-    appWidgetManager: AppWidgetManager,
-    appWidgetIds: IntArray
-  ) {
+  override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
     super.onUpdate(context, appWidgetManager, appWidgetIds)
     IkimizWidgetUpdater.updateAll(context)
+    IkimizWidgetRemoteSync.syncFromSupabaseAsync(context, goAsync())
   }
 
-  override fun onAppWidgetOptionsChanged(
-    context: Context,
-    appWidgetManager: AppWidgetManager,
-    appWidgetId: Int,
-    newOptions: Bundle
-  ) {
+  override fun onAppWidgetOptionsChanged(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
     super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
     IkimizWidgetUpdater.updateAll(context)
   }
@@ -1526,9 +2127,11 @@ class IkimizWidgetCanvasProvider : AppWidgetProvider() {
     super.onReceive(context, intent)
     if (
       intent.action == Intent.ACTION_BOOT_COMPLETED ||
-      intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
+      intent.action == Intent.ACTION_MY_PACKAGE_REPLACED ||
+      intent.action == IkimizWidgetRemoteSync.ACTION_REFRESH_NOW
     ) {
       IkimizWidgetUpdater.updateAll(context)
+      IkimizWidgetRemoteSync.syncFromSupabaseAsync(context, goAsync())
     }
   }
 }
@@ -1581,6 +2184,7 @@ function buildReceiverNode(className, labelRes, infoRes) {
           { $: { 'android:name': 'android.appwidget.action.APPWIDGET_UPDATE' } },
           { $: { 'android:name': 'android.intent.action.BOOT_COMPLETED' } },
           { $: { 'android:name': 'android.intent.action.MY_PACKAGE_REPLACED' } },
+          { $: { 'android:name': ACTION_REFRESH_NOW } },
         ],
       },
     ],
@@ -1607,6 +2211,7 @@ function copyWidgetPreviewPngs(projectRoot, resRoot) {
   fs.mkdirSync(nodpiDir, { recursive: true });
   const mappings = [
     ['preview_4x2.png', 'ikimiz_widget_preview_4x2.png'],
+    ['preview_mood.png', 'ikimiz_widget_preview_mood.png'],
     ['preview_2x2.png', 'ikimiz_widget_preview_2x2.png'],
     ['preview_canvas.png', 'ikimiz_widget_preview_canvas.png'],
   ];
@@ -1624,19 +2229,27 @@ function withIkimizWidget(config) {
       [
         {
           $: { name: 'ikimiz_widget_4x2_label', translatable: 'false' },
-          _: 'İkimiz · Çift Kartı (4×3)',
+          _: 'İkimiz · Canlı Harita Kartı (4×4)',
         },
         {
           $: { name: 'ikimiz_widget_4x2_desc', translatable: 'false' },
-          _: 'Avatar, anlık durum, ortak not tuvali, çift adımları ve tek tıkla dürtme',
+          _: 'Avatar, 3D duygu emojisi, günlük kalp, ortak tuval ve geniş canlı harita',
+        },
+        {
+          $: { name: 'ikimiz_widget_mood_label', translatable: 'false' },
+          _: 'İkimiz · 3D Duygu Emojisi (1×1)',
+        },
+        {
+          $: { name: 'ikimiz_widget_mood_desc', translatable: 'false' },
+          _: 'Partnerinin anlık 3D ruh hali emojisi (tek karelik mini widget)',
         },
         {
           $: { name: 'ikimiz_widget_2x2_label', translatable: 'false' },
-          _: 'İkimiz · Adımlar & Yakınlık (2×2)',
+          _: 'İkimiz · Duygu & Kalp (2×2)',
         },
         {
           $: { name: 'ikimiz_widget_2x2_desc', translatable: 'false' },
-          _: 'Mesafe, ikinizin adımları ve tek tıkla dürt butonu',
+          _: 'Mesafe, 3D duygu durumu, günlük kalp ve tek tıkla dürt butonu',
         },
         {
           $: { name: 'ikimiz_widget_canvas_label', translatable: 'false' },
@@ -1661,6 +2274,7 @@ function withIkimizWidget(config) {
       : [];
     const managedNames = new Set([
       WIDGET_4X2_CLASS,
+      WIDGET_MOOD_CLASS,
       WIDGET_2X2_CLASS,
       WIDGET_CANVAS_CLASS,
     ]);
@@ -1672,6 +2286,11 @@ function withIkimizWidget(config) {
         WIDGET_4X2_CLASS,
         '@string/ikimiz_widget_4x2_label',
         '@xml/ikimiz_widget_4x2_info'
+      ),
+      buildReceiverNode(
+        WIDGET_MOOD_CLASS,
+        '@string/ikimiz_widget_mood_label',
+        '@xml/ikimiz_widget_mood_info'
       ),
       buildReceiverNode(
         WIDGET_2X2_CLASS,

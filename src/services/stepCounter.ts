@@ -5,14 +5,12 @@ import { Pedometer } from 'expo-sensors';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
 import type { StepSource } from '../types/app';
-import { formatSteps } from '../utils/geo';
 import {
   loadCoupleMeta,
   patchLocalProfileInStorage,
   pushProfilePatchToDb,
 } from './coupleSync';
 import { readTodayHealthConnectSteps } from './healthConnect';
-import { patchWidgetMySteps } from './widgetBridge';
 
 export const IKIMIZ_STEPS_SYNC_TASK = 'ikimiz-background-steps-sync';
 const DAILY_STEPS_KEY = '@ikimiz/daily_steps_v1';
@@ -69,7 +67,6 @@ if (!TaskManager.isTaskDefined(IKIMIZ_STEPS_SYNC_TASK)) {
       }
 
       await patchLocalProfileInStorage({ steps });
-      await patchWidgetMySteps(formatSteps(steps));
       const meta = await loadCoupleMeta();
       if (meta?.coupleId) {
         await pushProfilePatchToDb(meta.coupleId, meta.myRole, { steps });

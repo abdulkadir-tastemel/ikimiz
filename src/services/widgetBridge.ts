@@ -24,19 +24,34 @@ export interface WidgetCanvasTextItem {
   y: number;
 }
 
+export interface WidgetCanvasStampItem {
+  kind: string;
+  cx: number;
+  cy: number;
+  color: string;
+}
+
 export interface WidgetSnapshotPayload {
   partnerName: string;
   myName: string;
   partnerActivity: string;
   partnerFeeling: string;
-  partnerStepsFormatted: string;
-  myStepsFormatted: string;
+  partnerMoodEmoji: string;
+  myMoodEmoji: string;
+  partnerStepsFormatted?: string;
+  myStepsFormatted?: string;
   distanceLabel: string;
   shortDistance: string;
   badgeLabel: string;
   streakLabel: string;
+  streakDays: number;
   drawingAuthor: string;
   isUnder100m: boolean;
+  bothLocationsReady: boolean;
+  meLat: number;
+  meLng: number;
+  partnerLat: number;
+  partnerLng: number;
   togetherDays?: number;
   partnerPressedToday?: boolean;
   mePressedToday?: boolean;
@@ -46,10 +61,17 @@ export interface WidgetSnapshotPayload {
   canvasShowInitialArt?: boolean;
   canvasStrokes?: WidgetCanvasStroke[];
   canvasTexts?: WidgetCanvasTextItem[];
+  canvasStamps?: WidgetCanvasStampItem[];
+  supabaseUrl?: string;
+  supabaseAnonKey?: string;
+  accessToken?: string | null;
+  coupleId?: string | null;
+  myRole?: 'partner_a' | 'partner_b';
+  myUserId?: string | null;
   updatedAt: number;
 }
 
-function triggerNativeWidgetRefresh(): void {
+export function triggerNativeWidgetRefresh(): void {
   if (Platform.OS !== 'android') return;
   try {
     const mod = NativeModules?.IkimizWidgetBridge as
@@ -74,7 +96,17 @@ export async function syncWidgetSnapshot(
   }
 }
 
-export async function patchWidgetMySteps(stepsFormatted: string): Promise<void> {
+export async function patchWidgetLocation(params: {
+  meLat: number;
+  meLng: number;
+  partnerLat: number;
+  partnerLng: number;
+  bothLocationsReady: boolean;
+  isUnder100m: boolean;
+  shortDistance: string;
+  distanceLabel: string;
+  badgeLabel?: string;
+}): Promise<void> {
   if (Platform.OS !== 'android') return;
   try {
     const file = new File(Paths.document, WIDGET_STATE_FILENAME);
@@ -83,7 +115,7 @@ export async function patchWidgetMySteps(stepsFormatted: string): Promise<void> 
     const parsed = JSON.parse(raw) as Partial<WidgetSnapshotPayload>;
     const updated: Partial<WidgetSnapshotPayload> = {
       ...parsed,
-      myStepsFormatted: stepsFormatted,
+      ...params,
       updatedAt: Date.now(),
     };
     await file.write(JSON.stringify(updated));

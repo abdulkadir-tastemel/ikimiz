@@ -106,13 +106,16 @@ const requiredFiles = [
   'src/components/AvatarSettingsModal.tsx',
   'src/components/WidgetAndBatteryModal.tsx',
   'src/components/ToastBanner.tsx',
+  'src/components/MoodEmoji3D.tsx',
   'src/screens/BizScreen.tsx',
   'src/screens/HaritaScreen.tsx',
   'src/screens/TuvalScreen.tsx',
   'src/screens/YakinlikScreen.tsx',
   'assets/widget/preview_4x2.png',
+  'assets/widget/preview_mood.png',
   'assets/widget/preview_2x2.png',
   'assets/widget/preview_canvas.png',
+  '.easignore',
 ];
 
 for (const rel of requiredFiles) {
@@ -122,10 +125,10 @@ for (const rel of requiredFiles) {
   assert.ok(stat.size > 50, `File unexpectedly empty: ${rel}`);
 }
 
-// 6. Unslop-UI + v1.0.6 üretim kalitesi, test kontrolleri ve güvenlik kontrolleri
+// 6. Unslop-UI + v1.0.7 üretim kalitesi, test kontrolleri ve güvenlik kontrolleri
 const appJson = JSON.parse(fs.readFileSync(path.join(rootDir, 'app.json'), 'utf8'));
-assert.equal(appJson.expo.version, '1.0.6', 'app.json version must be 1.0.6');
-assert.equal(appJson.expo.android.versionCode, 7, 'app.json android.versionCode must be 7');
+assert.equal(appJson.expo.version, '1.0.7', 'app.json version must be 1.0.7');
+assert.equal(appJson.expo.android.versionCode, 8, 'app.json android.versionCode must be 8');
 assert.ok(
   Array.isArray(appJson.expo.plugins) && appJson.expo.plugins.includes('./plugins/withIkimizWidget'),
   'app.json must register ./plugins/withIkimizWidget plugin'
@@ -149,6 +152,8 @@ const schemaSrc = fs.readFileSync(path.join(rootDir, 'supabase/schema.sql'), 'ut
 const hcSrc = fs.readFileSync(path.join(rootDir, 'src/services/healthConnect.ts'), 'utf8');
 const notifSrc = fs.readFileSync(path.join(rootDir, 'src/services/notifications.ts'), 'utf8');
 const stepSrc = fs.readFileSync(path.join(rootDir, 'src/services/stepCounter.ts'), 'utf8');
+const moodSrc = fs.readFileSync(path.join(rootDir, 'src/components/MoodEmoji3D.tsx'), 'utf8');
+const geoSrc = fs.readFileSync(path.join(rootDir, 'src/services/geofencing.ts'), 'utf8');
 
 const inkMatches = tokensSrc.match(/color:\s*'#[0-9A-Fa-f]{6}'/g) ?? [];
 assert.ok(!tokensSrc.includes('VOUCHER_PRESETS'), 'VOUCHER_PRESETS should be removed');
@@ -181,10 +186,19 @@ assert.ok(!presenceSrc.includes('+500 adım'), 'CouplePresenceCard must not show
 assert.ok(!presenceSrc.includes('addDemoSteps'), 'CouplePresenceCard must not reference addDemoSteps');
 
 assert.ok(!haritaSrc.includes('Test kaydırıcısı'), 'HaritaScreen must not contain test slider');
+assert.ok(!haritaSrc.includes('Yanına Geliyorum'), 'HaritaScreen must not contain Yanına Geliyorum mode');
 assert.ok(!haritaSrc.includes('setProximityPct'), 'HaritaScreen must not call setProximityPct');
 assert.ok(!haritaSrc.includes('triggerSafeArrival'), 'HaritaScreen must not call triggerSafeArrival');
 assert.ok(!haritaSrc.includes('onDragPartner'), 'HaritaScreen must not pass onDragPartner');
 assert.ok(!mapSrc.includes('draggable: true'), 'FreeLeafletMap pins must not be draggable');
+assert.ok(geoSrc.includes('IKIMIZ_BG_LOCATION_TASK') && geoSrc.includes('startLocationUpdatesAsync'), 'geofencing.ts must define continuous background live location task');
+
+// v1.0.7 3D mood emojis, funny statuses, fullscreen photo, and zero client_id checks
+assert.ok(moodSrc.includes("'lip_bite'") && moodSrc.includes("'kiss_lips'") && (moodSrc.match(/hintFeeling:/g) ?? []).length >= 16, 'MoodEmoji3D must define >= 16 3D emojis including lip_bite and kiss_lips');
+assert.ok((presenceSrc.match(/key:\s*'/g) ?? []).length >= 15, 'CouplePresenceCard must define >= 15 funny moods');
+assert.ok(!syncSrc.includes('client_id'), 'coupleSync must NEVER reference non-existent client_id column');
+assert.ok(syncSrc.includes('generateUuidV4') && syncSrc.includes('pollCoupleFastState') && syncSrc.includes('selfHealMyFcmTokenInDb'), 'coupleSync must include UUID v4, fast poll, and FCM token self-heal');
+assert.ok(yakinlikSrc.includes('fullPhotoUri') && yakinlikSrc.includes('resizeMode="contain"'), 'YakinlikScreen must support fullscreen uncropped photo modal');
 
 assert.ok(!yakinlikSrc.includes('45 m simüle et'), 'YakinlikScreen must not show 45 m simüle et button');
 assert.ok(!yakinlikSrc.includes('simulateUnlockCapsules'), 'YakinlikScreen must not reference simulateUnlockCapsules');
@@ -241,14 +255,24 @@ assert.ok(presenceSrc.includes('CoupleHugSvg') && presenceSrc.includes('isUnder1
 // Gerçek Android Home Screen Widget plugin güvenliği kontrolü
 assert.ok(
   widgetPluginSrc.includes('IkimizWidget4x2Provider') &&
+    widgetPluginSrc.includes('IkimizWidgetMoodProvider') &&
+    widgetPluginSrc.includes('IkimizWidgetRemoteSync') &&
     widgetPluginSrc.includes('IkimizWidget2x2Provider') &&
     widgetPluginSrc.includes('IkimizWidgetCanvasProvider'),
-  'withIkimizWidget must define 4x3, 2x2, and canvas providers'
+  'withIkimizWidget must define 4x4, 1x1 Mood, RemoteSync, 2x2, and canvas providers'
+);
+assert.ok(
+  widgetPluginSrc.includes('drawMoodEmoji3D') &&
+    widgetPluginSrc.includes('drawMiniMap') &&
+    !widgetPluginSrc.includes('w4_steps') &&
+    !widgetPluginSrc.includes('w2_steps'),
+  'withIkimizWidget must render 3D mood & live map without any step counters in widgets'
 );
 assert.ok(
   widgetPluginSrc.includes('IkimizWidgetArtwork') &&
     widgetPluginSrc.includes('IkimizWidgetBridgeModule') &&
     widgetPluginSrc.includes('ikimiz_widget_preview_4x2') &&
+    widgetPluginSrc.includes('ikimiz_widget_preview_mood') &&
     widgetPluginSrc.includes('xml-v31') &&
     widgetPluginSrc.includes('.MainActivity'),
   'withIkimizWidget must include artwork renderer, bridge module, PNG previews, xml-v31, and explicit MainActivity intents'
@@ -285,10 +309,12 @@ for (const [label, src] of [
   ['CouplePresenceCard', presenceSrc],
   ['WidgetAndBatteryModal', widgetModalSrc],
   ['YakinlikScreen', yakinlikSrc],
+  ['BizScreen', bizSrc],
+  ['MoodEmoji3D', moodSrc],
 ]) {
   const exclamationInStrings = src.match(/['"`][^'"`\n]*![^'"`\n]*['"`]/g) ?? [];
   const filtered = exclamationInStrings.filter((s) => !s.includes('!important'));
   assert.equal(filtered.length, 0, `Unexpected exclamation mark in ${label}: ${filtered.join(', ')}`);
 }
 
-console.log(`ALL TESTS PASSED (${requiredFiles.length} files verified, v1.0.6 rich widgets, push reliability, capsule cloud upload & bukle hair checks OK).`);
+console.log(`ALL TESTS PASSED (${requiredFiles.length} files verified, v1.0.7 3D mood emojis, Düzen B 4×4 live map widget, 1×1 mood widget, UUID capsules & nudge self-heal OK).`);

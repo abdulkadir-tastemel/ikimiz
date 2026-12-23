@@ -156,6 +156,28 @@ export function subscribePushTokenChanges(
   };
 }
 
+export function subscribeIncomingNotifications(
+  onNudge: (body: string) => void
+): () => void {
+  const Notifications = getNotificationsModule();
+  if (!Notifications || typeof Notifications.addNotificationReceivedListener !== 'function') {
+    return () => {};
+  }
+
+  const sub = Notifications.addNotificationReceivedListener((notification) => {
+    const content = notification.request.content;
+    const data = (content.data ?? {}) as Record<string, unknown>;
+    if (data.local === true) return;
+    if (data.kind === 'nudge' && typeof content.body === 'string' && content.body.trim()) {
+      onNudge(content.body.trim());
+    }
+  });
+
+  return () => {
+    sub.remove();
+  };
+}
+
 export async function presentLocalNotification(
   title: string,
   body: string,
@@ -201,6 +223,7 @@ export async function sendPartnerRemotePush(params: {
     return { sent: false, reason: 'not_connected' };
   }
 
+  let primaryReason = 'edge_failed';
   try {
     const { data, error } = await supabase.functions.invoke('send-couple-push', {
       body: {
@@ -211,42 +234,97 @@ export async function sendPartnerRemotePush(params: {
         data: params.data ?? {},
       },
     });
-    if (error) {
-      return { sent: false, reason: error.message };
-    }
-    const parsed = data as {
-      sent?: boolean;
-      reason?: string;
-      expoResult?: {
-        data?: ExpoPushTicket | ExpoPushTicket[];
-        errors?: Array<{ message?: string; code?: string }>;
-      };
-    } | null;
+    if (!error) {
+      const parsed = data as {
+        sent?: boolean;
+        reason?: string;
+        expoResult?: {
+          data?: ExpoPushTicket | ExpoPushTicket[];
+          errors?: Array<{ message?: string; code?: string }>;
+        };
+      } | null;
 
-    if (!parsed?.sent) {
-      return { sent: false, reason: parsed?.reason ?? 'token_unavailable' };
+      if (parsed?.sent) {
+        const topError = parsed.expoResult?.errors?.[0];
+        const rawTickets = parsed.expoResult?.data;
+        const firstTicket = Array.isArray(rawTickets) ? rawTickets[0] : rawTickets;
+        if (!topError && firstTicket?.status !== 'error') {
+          return { sent: true };
+        }
+        primaryReason =
+          topError?.message ??
+          firstTicket?.details?.error ??
+          firstTicket?.message ??
+          'expo_push_error';
+      } else if (parsed?.reason) {
+        primaryReason = parsed.reason;
+      }
+    } else {
+      primaryReason = error.message;
+    }
+  } catch {
+    primaryReason = 'edge_network_error';
+  }
+
+  // Fallback: direct Expo Push API using partner's DB token
+  try {
+    const targetRole: PartnerRole =
+      params.senderRole === 'partner_a' ? 'partner_b' : 'partner_a';
+    const { data: partnerRow } = await supabase
+      .from('profiles')
+      .select('fcm_token')
+      .eq('couple_id', params.coupleId)
+      .eq('role', targetRole)
+      .maybeSingle();
+
+    const token =
+      typeof partnerRow?.fcm_token === 'string' ? partnerRow.fcm_token.trim() : '';
+    if (
+      !token ||
+      (!token.startsWith('ExponentPushToken[') &&
+        !token.startsWith('ExpoPushToken['))
+    ) {
+      return { sent: false, reason: primaryReason };
     }
 
-    const topError = parsed.expoResult?.errors?.[0];
-    if (topError) {
-      return {
-        sent: false,
-        reason: topError.message ?? topError.code ?? 'expo_push_error',
-      };
+    const res = await fetch('https://exp.host/--/api/v2/push/send', {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Accept-Encoding': 'gzip, deflate',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        to: token,
+        title: params.title,
+        body: params.body,
+        sound: 'default',
+        priority: 'high',
+        ttl: 3600,
+        channelId: IKIMIZ_URGENT_CHANNEL_ID,
+        data: params.data ?? {},
+      }),
+    });
+    if (!res.ok) {
+      return { sent: false, reason: primaryReason };
     }
-
-    const rawTickets = parsed.expoResult?.data;
-    const firstTicket = Array.isArray(rawTickets) ? rawTickets[0] : rawTickets;
-    if (firstTicket?.status === 'error') {
+    const json = (await res.json()) as {
+      data?: ExpoPushTicket | ExpoPushTicket[];
+      errors?: Array<{ message?: string }>;
+    };
+    const first = Array.isArray(json.data) ? json.data[0] : json.data;
+    if (json.errors?.length || first?.status === 'error') {
       return {
         sent: false,
         reason:
-          firstTicket.details?.error ?? firstTicket.message ?? 'expo_push_error',
+          json.errors?.[0]?.message ??
+          first?.details?.error ??
+          first?.message ??
+          primaryReason,
       };
     }
-
     return { sent: true };
   } catch {
-    return { sent: false, reason: 'network_error' };
+    return { sent: false, reason: primaryReason };
   }
 }

@@ -10,6 +10,7 @@ import type {
   GeofenceZone,
   GlassesStyle,
   HairStyle,
+  MoodEmojiId,
   PartnerRole,
   PersonProfile,
 } from '../types/app';
@@ -23,6 +24,32 @@ const LEGACY_COUPLE_META_KEY = '@ikimiz/couple_meta_v3';
 const DAILY_STEPS_KEY = '@ikimiz/daily_steps_v1';
 const FRESH_SLATE_MARKER_KEY = '@ikimiz/fresh_slate_v106_done';
 const META_DELIMITER = '\n__IKMZ__:';
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function isUuid(value?: string | null): boolean {
+  return Boolean(value && UUID_REGEX.test(value.trim()));
+}
+
+export function generateUuidV4(): string {
+  const bytes = new Uint8Array(16);
+  for (let i = 0; i < 16; i += 1) {
+    bytes[i] = Math.floor(Math.random() * 256);
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+export function getTodayIsoDate(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = (now.getMonth() + 1).toString().padStart(2, '0');
+  const d = now.getDate().toString().padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
 export type DbHairStyle = 'short' | 'wavy' | 'bun' | 'curly';
 
@@ -46,8 +73,19 @@ export interface PackedProfileMeta {
   g?: Gender;
   gl?: GlassesStyle;
   gps?: boolean;
+  em?: MoodEmojiId;
+  ndAt?: number;
+  ndMsg?: string;
+  stDate?: string;
   preset?: PackedPartnerPreset;
   ts?: number;
+}
+
+export interface DecodedPartnerExtras {
+  nudgeAt?: number;
+  nudgeMsg?: string;
+  lastStreakDate?: string;
+  fcmToken?: string | null;
 }
 
 export interface RemoteHydrationResult {
@@ -56,6 +94,8 @@ export interface RemoteHydrationResult {
   streakDays?: number;
   partnerJoined: boolean;
   partnerProfile?: Partial<PersonProfile>;
+  partnerExtras?: DecodedPartnerExtras;
+  myDbFcmToken?: string | null;
   canvas?: {
     strokes: CanvasStroke[];
     texts: CanvasTextItem[];
@@ -66,6 +106,26 @@ export interface RemoteHydrationResult {
   mePressedToday?: boolean;
   partnerPressedToday?: boolean;
   partnerPressedTime?: string;
+}
+
+export interface FastPollSnapshot {
+  partnerJoined: boolean;
+  partnerProfile?: Partial<PersonProfile>;
+  partnerExtras?: DecodedPartnerExtras;
+  myDbFcmToken?: string | null;
+  myDbUserId?: string | null;
+  relationshipStartDate?: string;
+  streakDays?: number;
+  mePressedToday?: boolean;
+  partnerPressedToday?: boolean;
+  partnerPressedTime?: string;
+  capsules?: CapsuleItem[];
+  canvas?: {
+    strokes: CanvasStroke[];
+    texts: CanvasTextItem[];
+    stamps: CanvasStampItem[];
+    author: string;
+  };
 }
 
 export type JoinAsPartnerBResult =
@@ -135,10 +195,37 @@ function parseValidGlasses(raw: unknown): GlassesStyle {
   return 'none';
 }
 
+const VALID_MOOD_EMOJIS = new Set<string>([
+  'lip_bite',
+  'kiss_lips',
+  'fire_desire',
+  'heart_eyes',
+  'wink_kiss',
+  'shy_flirt',
+  'melt_love',
+  'warm_hug',
+  'miss_you',
+  'pout_trip',
+  'needy_eyes',
+  'coffee_coma',
+  'sleepy_head',
+  'hungry_drool',
+  'goofy_tongue',
+  'low_battery',
+]);
+
+function parseValidMoodEmoji(raw: unknown): MoodEmojiId | undefined {
+  if (typeof raw === 'string' && VALID_MOOD_EMOJIS.has(raw)) {
+    return raw as MoodEmojiId;
+  }
+  return undefined;
+}
+
 export function encodeFeelingAndMeta(
   feelingText: string | undefined,
   profile: Partial<PersonProfile>,
-  partnerPreset?: Partial<PersonProfile> | null
+  partnerPreset?: Partial<PersonProfile> | null,
+  extras?: { ndAt?: number; ndMsg?: string; stDate?: string }
 ): string {
   const cleanFeeling = (feelingText ?? 'Seni özledi').split(META_DELIMITER)[0].trim();
   const meta: PackedProfileMeta = {
@@ -146,6 +233,10 @@ export function encodeFeelingAndMeta(
     g: profile.gender,
     gl: profile.glasses ?? 'none',
     gps: Boolean(profile.hasRealGps),
+    em: profile.moodEmoji,
+    ndAt: extras?.ndAt,
+    ndMsg: extras?.ndMsg,
+    stDate: extras?.stDate,
     ts: Date.now(),
   };
 
@@ -172,6 +263,10 @@ export function decodeFeelingAndMeta(
   gender: Gender;
   glasses: GlassesStyle;
   hasRealGps: boolean;
+  moodEmoji?: MoodEmojiId;
+  ndAt?: number;
+  ndMsg?: string;
+  stDate?: string;
   partnerPreset?: PackedPartnerPreset;
 } {
   const defaultGender: Gender = role === 'partner_b' ? 'female' : 'male';
@@ -210,6 +305,10 @@ export function decodeFeelingAndMeta(
       gender: defaultGender,
       glasses: parseValidGlasses(parsed.gl),
       hasRealGps: Boolean(parsed.gps),
+      moodEmoji: parseValidMoodEmoji(parsed.em),
+      ndAt: typeof parsed.ndAt === 'number' ? parsed.ndAt : undefined,
+      ndMsg: typeof parsed.ndMsg === 'string' ? parsed.ndMsg : undefined,
+      stDate: typeof parsed.stDate === 'string' ? parsed.stDate : undefined,
       partnerPreset: parsed.preset,
     };
   } catch {
@@ -228,7 +327,11 @@ function mapDbRowToProfile(
   role: PartnerRole,
   fallbackLat: number,
   fallbackLng: number
-): { profile: Partial<PersonProfile>; partnerPreset?: PackedPartnerPreset } {
+): {
+  profile: Partial<PersonProfile>;
+  partnerPreset?: PackedPartnerPreset;
+  extras: DecodedPartnerExtras;
+} {
   const decoded = decodeFeelingAndMeta(row.feeling_text, role, row.hair_style);
   const profile: Partial<PersonProfile> = {
     name: typeof row.name === 'string' && row.name.trim() ? row.name.trim() : undefined,
@@ -240,11 +343,21 @@ function mapDbRowToProfile(
     steps: typeof row.steps === 'number' ? Math.max(0, row.steps) : undefined,
     activity: typeof row.activity === 'string' ? row.activity : undefined,
     feelingText: decoded.feelingText,
+    moodEmoji: decoded.moodEmoji,
     lat: typeof row.lat === 'number' ? Number(row.lat) : fallbackLat,
     lng: typeof row.lng === 'number' ? Number(row.lng) : fallbackLng,
     hasRealGps: decoded.hasRealGps,
   };
-  return { profile, partnerPreset: decoded.partnerPreset };
+  return {
+    profile,
+    partnerPreset: decoded.partnerPreset,
+    extras: {
+      nudgeAt: decoded.ndAt,
+      nudgeMsg: decoded.ndMsg,
+      lastStreakDate: decoded.stDate,
+      fcmToken: typeof row.fcm_token === 'string' ? row.fcm_token : null,
+    },
+  };
 }
 
 function formatDuration(totalSec: number): string {
@@ -281,7 +394,7 @@ function mapDbRowToCapsule(row: Record<string, unknown>): CapsuleItem {
   const mediaPath = typeof row.media_path === 'string' ? row.media_path : undefined;
 
   return {
-    id: String(row.client_id || row.id),
+    id: String(row.id),
     kind,
     title: String(row.title ?? 'Zaman Kapsülü'),
     body: String(row.body ?? ''),
@@ -592,7 +705,7 @@ export async function joinExistingCoupleAsPartnerB(
           .maybeSingle(),
         supabase
           .from('time_capsules')
-          .select('id, client_id, kind, title, body, media_path, duration_sec, created_at')
+          .select('id, author_name, kind, title, body, media_path, duration_sec, created_at')
           .eq('couple_id', coupleId)
           .order('created_at', { ascending: false })
           .limit(30),
@@ -600,7 +713,7 @@ export async function joinExistingCoupleAsPartnerB(
           .from('daily_hearts')
           .select('user_id, pressed_at')
           .eq('couple_id', coupleId)
-          .eq('heart_date', new Date().toISOString().slice(0, 10)),
+          .eq('heart_date', getTodayIsoDate()),
       ]);
 
     const creatorRow = creatorRes.data as Record<string, unknown> | null;
@@ -760,9 +873,9 @@ export async function syncCoupleWithDatabase(
     );
 
     const partnerRole = getPartnerKey(state.myRole);
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getTodayIsoDate();
 
-    const [coupleRes, partnerRes, canvasRes, capsulesRes, heartsRes] = await Promise.all([
+    const [coupleRes, profilesRes, canvasRes, capsulesRes, heartsRes] = await Promise.all([
       supabase
         .from('couples')
         .select('relationship_start_date, streak_days')
@@ -771,11 +884,9 @@ export async function syncCoupleWithDatabase(
       supabase
         .from('profiles')
         .select(
-          'name, hair_style, hair_color, shirt_color, steps, activity, feeling_text, lat, lng'
+          'role, user_id, name, hair_style, hair_color, shirt_color, steps, activity, feeling_text, lat, lng, fcm_token'
         )
-        .eq('couple_id', coupleId)
-        .eq('role', partnerRole)
-        .maybeSingle(),
+        .eq('couple_id', coupleId),
       supabase
         .from('canvas_notes')
         .select('author_name, strokes_json, texts_json, stamps_json')
@@ -783,7 +894,7 @@ export async function syncCoupleWithDatabase(
         .maybeSingle(),
       supabase
         .from('time_capsules')
-        .select('id, client_id, kind, title, body, media_path, duration_sec, created_at')
+        .select('id, author_name, kind, title, body, media_path, duration_sec, created_at')
         .eq('couple_id', coupleId)
         .order('created_at', { ascending: false })
         .limit(30),
@@ -803,9 +914,13 @@ export async function syncCoupleWithDatabase(
       streak_days?: number;
     } | null;
 
-    const partnerRow = partnerRes.data as Record<string, unknown> | null;
-    const partnerProfile = partnerRow
-      ? mapDbRowToProfile(partnerRow, partnerRole, state.partner.lat, state.partner.lng).profile
+    const allProfiles = Array.isArray(profilesRes.data)
+      ? (profilesRes.data as Array<Record<string, unknown>>)
+      : [];
+    const partnerRow = allProfiles.find((r) => r.role === partnerRole) ?? null;
+    const myRow = allProfiles.find((r) => r.role === state.myRole) ?? null;
+    const mappedPartner = partnerRow
+      ? mapDbRowToProfile(partnerRow, partnerRole, state.partner.lat, state.partner.lng)
       : undefined;
 
     const canvasRow = canvasRes.data as Record<string, unknown> | null;
@@ -843,7 +958,9 @@ export async function syncCoupleWithDatabase(
           ? coupleRow.streak_days
           : joinedInfo.streak_days,
       partnerJoined: Boolean(partnerRow),
-      partnerProfile,
+      partnerProfile: mappedPartner?.profile,
+      partnerExtras: mappedPartner?.extras,
+      myDbFcmToken: typeof myRow?.fcm_token === 'string' ? myRow.fcm_token : null,
       canvas,
       capsules,
       mePressedToday: Boolean(meHeart),
@@ -852,6 +969,137 @@ export async function syncCoupleWithDatabase(
     };
   } catch {
     return null;
+  }
+}
+
+export async function pollCoupleFastState(
+  coupleId: string | null,
+  myRole: PartnerRole,
+  myUserId: string | null,
+  fallbackLat: number,
+  fallbackLng: number
+): Promise<FastPollSnapshot | null> {
+  if (!isSupabaseConfigured || !supabase || !coupleId) return null;
+  try {
+    const partnerRole = getPartnerKey(myRole);
+    const todayStr = getTodayIsoDate();
+
+    const [profilesRes, coupleRes, heartsRes, capsulesRes, canvasRes] =
+      await Promise.all([
+        supabase
+          .from('profiles')
+          .select(
+            'role, user_id, name, hair_style, hair_color, shirt_color, steps, activity, feeling_text, lat, lng, fcm_token'
+          )
+          .eq('couple_id', coupleId),
+        supabase
+          .from('couples')
+          .select('relationship_start_date, streak_days')
+          .eq('id', coupleId)
+          .maybeSingle(),
+        supabase
+          .from('daily_hearts')
+          .select('user_id, pressed_at')
+          .eq('couple_id', coupleId)
+          .eq('heart_date', todayStr),
+        supabase
+          .from('time_capsules')
+          .select('id, author_name, kind, title, body, media_path, duration_sec, created_at')
+          .eq('couple_id', coupleId)
+          .order('created_at', { ascending: false })
+          .limit(30),
+        supabase
+          .from('canvas_notes')
+          .select('author_name, strokes_json, texts_json, stamps_json')
+          .eq('couple_id', coupleId)
+          .maybeSingle(),
+      ]);
+
+    const rows = Array.isArray(profilesRes.data)
+      ? (profilesRes.data as Array<Record<string, unknown>>)
+      : [];
+    const partnerRow = rows.find((r) => r.role === partnerRole) ?? null;
+    const myRow = rows.find((r) => r.role === myRole) ?? null;
+    const mappedPartner = partnerRow
+      ? mapDbRowToProfile(partnerRow, partnerRole, fallbackLat, fallbackLng)
+      : undefined;
+
+    const coupleRow = coupleRes.data as {
+      relationship_start_date?: string;
+      streak_days?: number;
+    } | null;
+
+    const heartUsers = Array.isArray(heartsRes.data)
+      ? (heartsRes.data as Array<{ user_id?: string; pressed_at?: string }>)
+      : [];
+    const effectiveUid = myUserId || (typeof myRow?.user_id === 'string' ? myRow.user_id : null);
+    const meHeart = effectiveUid
+      ? heartUsers.find((h) => h.user_id === effectiveUid)
+      : undefined;
+    const partnerHeart = effectiveUid
+      ? heartUsers.find((h) => h.user_id !== effectiveUid)
+      : heartUsers[0];
+
+    const capsules: CapsuleItem[] | undefined = Array.isArray(capsulesRes.data)
+      ? capsulesRes.data.map((r) => mapDbRowToCapsule(r as Record<string, unknown>))
+      : undefined;
+
+    const canvasRow = canvasRes.data as Record<string, unknown> | null;
+    const canvas = canvasRow
+      ? {
+          author: String(canvasRow.author_name ?? ''),
+          strokes: Array.isArray(canvasRow.strokes_json)
+            ? (canvasRow.strokes_json as CanvasStroke[])
+            : [],
+          texts: Array.isArray(canvasRow.texts_json)
+            ? (canvasRow.texts_json as CanvasTextItem[])
+            : [],
+          stamps: Array.isArray(canvasRow.stamps_json)
+            ? (canvasRow.stamps_json as CanvasStampItem[])
+            : [],
+        }
+      : undefined;
+
+    return {
+      partnerJoined: Boolean(partnerRow),
+      partnerProfile: mappedPartner?.profile,
+      partnerExtras: mappedPartner?.extras,
+      myDbFcmToken: typeof myRow?.fcm_token === 'string' ? myRow.fcm_token : null,
+      myDbUserId: effectiveUid,
+      relationshipStartDate: coupleRow?.relationship_start_date,
+      streakDays:
+        typeof coupleRow?.streak_days === 'number' ? coupleRow.streak_days : undefined,
+      mePressedToday: effectiveUid ? Boolean(meHeart) : undefined,
+      partnerPressedToday: Boolean(partnerHeart),
+      partnerPressedTime: formatClockFromIso(partnerHeart?.pressed_at) || undefined,
+      capsules,
+      canvas,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function selfHealMyFcmTokenInDb(
+  pairingCode: string,
+  myRole: PartnerRole,
+  meProfile: PersonProfile,
+  fcmToken: string
+): Promise<void> {
+  if (!isSupabaseConfigured || !supabase || !pairingCode || !fcmToken) return;
+  try {
+    await ensureAnonymousSession();
+    await supabase.rpc('join_couple_by_code', {
+      p_pairing_code: pairingCode.trim().toUpperCase(),
+      p_role: myRole,
+      p_name: meProfile.name,
+      p_hair_style: toDbHairStyle(meProfile.hairStyle),
+      p_hair_color: meProfile.hairColor,
+      p_shirt_color: meProfile.shirtColor,
+      p_fcm_token: fcmToken,
+    });
+  } catch {
+    // Sessizce geç
   }
 }
 
@@ -866,43 +1114,14 @@ export async function fetchPartnerProfileFromDb(
   relationshipStartDate?: string;
   streakDays?: number;
 } | null> {
-  if (!isSupabaseConfigured || !supabase || !coupleId) return null;
-  try {
-    const partnerRole = getPartnerKey(myRole);
-    const [partnerRes, coupleRes] = await Promise.all([
-      supabase
-        .from('profiles')
-        .select(
-          'name, hair_style, hair_color, shirt_color, steps, activity, feeling_text, lat, lng'
-        )
-        .eq('couple_id', coupleId)
-        .eq('role', partnerRole)
-        .maybeSingle(),
-      supabase
-        .from('couples')
-        .select('relationship_start_date, streak_days')
-        .eq('id', coupleId)
-        .maybeSingle(),
-    ]);
-
-    const row = partnerRes.data as Record<string, unknown> | null;
-    const coupleRow = coupleRes.data as {
-      relationship_start_date?: string;
-      streak_days?: number;
-    } | null;
-
-    return {
-      partnerJoined: Boolean(row),
-      partnerProfile: row
-        ? mapDbRowToProfile(row, partnerRole, fallbackLat, fallbackLng).profile
-        : undefined,
-      relationshipStartDate: coupleRow?.relationship_start_date,
-      streakDays:
-        typeof coupleRow?.streak_days === 'number' ? coupleRow.streak_days : undefined,
-    };
-  } catch {
-    return null;
-  }
+  const snap = await pollCoupleFastState(coupleId, myRole, null, fallbackLat, fallbackLng);
+  if (!snap) return null;
+  return {
+    partnerJoined: snap.partnerJoined,
+    partnerProfile: snap.partnerProfile,
+    relationshipStartDate: snap.relationshipStartDate,
+    streakDays: snap.streakDays,
+  };
 }
 
 export async function pushCoupleSettingsToDb(
@@ -932,6 +1151,8 @@ export async function pushProfilePatchToDb(
   options?: {
     fullMe?: Partial<PersonProfile>;
     partnerPreset?: Partial<PersonProfile>;
+    nudgeMeta?: { ndAt: number; ndMsg: string };
+    lastStreakDate?: string;
   }
 ): Promise<void> {
   if (!isSupabaseConfigured || !supabase || !coupleId) return;
@@ -955,7 +1176,10 @@ export async function pushProfilePatchToDb(
       patch.gender !== undefined ||
       patch.glasses !== undefined ||
       patch.hasRealGps !== undefined ||
-      options?.partnerPreset !== undefined;
+      patch.moodEmoji !== undefined ||
+      options?.partnerPreset !== undefined ||
+      options?.nudgeMeta !== undefined ||
+      options?.lastStreakDate !== undefined;
 
     if (shouldPackMeta) {
       const mergedForMeta: Partial<PersonProfile> = {
@@ -966,7 +1190,12 @@ export async function pushProfilePatchToDb(
       dbPatch.feeling_text = encodeFeelingAndMeta(
         mergedForMeta.feelingText,
         mergedForMeta,
-        role === 'partner_a' ? options?.partnerPreset : undefined
+        role === 'partner_a' ? options?.partnerPreset : undefined,
+        {
+          ndAt: options?.nudgeMeta?.ndAt,
+          ndMsg: options?.nudgeMeta?.ndMsg,
+          stDate: options?.lastStreakDate,
+        }
       );
     }
 
@@ -1014,8 +1243,11 @@ export async function pushCapsuleToDb(
   authorName: string,
   item: CapsuleItem,
   durationSec?: number
-): Promise<void> {
-  if (!isSupabaseConfigured || !supabase || !coupleId) return;
+): Promise<{ ok: boolean; id: string }> {
+  const rowId = isUuid(item.id) ? item.id : generateUuidV4();
+  if (!isSupabaseConfigured || !supabase || !coupleId) {
+    return { ok: false, id: rowId };
+  }
   try {
     const rawMediaPath =
       item.kind === 'photo'
@@ -1029,9 +1261,10 @@ export async function pushCapsuleToDb(
       (item.kind === 'photo' || item.kind === 'audio') &&
       (!rawMediaPath ||
         (!rawMediaPath.startsWith('https://') &&
-          !rawMediaPath.startsWith('http://')))
+          !rawMediaPath.startsWith('http://') &&
+          !rawMediaPath.startsWith('data:')))
     ) {
-      return;
+      return { ok: false, id: rowId };
     }
 
     const mediaPath = rawMediaPath;
@@ -1041,10 +1274,10 @@ export async function pushCapsuleToDb(
         ? Math.max(1, Math.round(durationSec))
         : parseDurationLabel(item.durationLabel);
 
-    await supabase.from('time_capsules').upsert(
+    const { error } = await supabase.from('time_capsules').upsert(
       {
+        id: rowId,
         couple_id: coupleId,
-        client_id: item.id,
         author_name: authorName,
         kind: item.kind,
         title: item.title,
@@ -1052,10 +1285,11 @@ export async function pushCapsuleToDb(
         media_path: mediaPath,
         duration_sec: resolvedDuration,
       },
-      { onConflict: 'couple_id,client_id' }
+      { onConflict: 'id' }
     );
+    return { ok: !error, id: rowId };
   } catch {
-    // Sessizce geç
+    return { ok: false, id: rowId };
   }
 }
 
@@ -1097,15 +1331,16 @@ export async function pushGeofenceToDb(
 
 export async function pushDailyHeartToDb(
   coupleId: string | null,
-  streakDays: number
+  streakDays: number,
+  shouldUpdateStreak = false
 ): Promise<void> {
   if (!isSupabaseConfigured || !supabase || !coupleId) return;
   try {
     const uid = await ensureAnonymousSession();
     if (!uid) return;
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getTodayIsoDate();
 
-    await Promise.all([
+    const tasks: Array<PromiseLike<unknown>> = [
       supabase.from('daily_hearts').upsert(
         {
           couple_id: coupleId,
@@ -1115,8 +1350,15 @@ export async function pushDailyHeartToDb(
         },
         { onConflict: 'couple_id,user_id,heart_date' }
       ),
-      supabase.from('couples').update({ streak_days: streakDays }).eq('id', coupleId),
-    ]);
+    ];
+
+    if (shouldUpdateStreak) {
+      tasks.push(
+        supabase.from('couples').update({ streak_days: streakDays }).eq('id', coupleId)
+      );
+    }
+
+    await Promise.all(tasks);
   } catch {
     // Sessizce geç
   }
@@ -1145,7 +1387,11 @@ export function subscribeCouplePostgresChanges(
   myRole: PartnerRole,
   myUserId: string | null,
   handlers: {
-    onPartnerProfile: (patch: Partial<PersonProfile>, partnerJoined: boolean) => void;
+    onPartnerProfile: (
+      patch: Partial<PersonProfile>,
+      partnerJoined: boolean,
+      extras?: DecodedPartnerExtras
+    ) => void;
     onCoupleUpdate?: (patch: {
       relationshipStartDate?: string;
       streakDays?: number;
@@ -1197,11 +1443,18 @@ export function subscribeCouplePostgresChanges(
             steps: typeof row.steps === 'number' ? row.steps : undefined,
             activity: typeof row.activity === 'string' ? row.activity : undefined,
             feelingText: decoded.feelingText,
+            moodEmoji: decoded.moodEmoji,
             lat: typeof row.lat === 'number' ? row.lat : undefined,
             lng: typeof row.lng === 'number' ? row.lng : undefined,
             hasRealGps: decoded.hasRealGps,
           },
-          true
+          true,
+          {
+            nudgeAt: decoded.ndAt,
+            nudgeMsg: decoded.ndMsg,
+            lastStreakDate: decoded.stDate,
+            fcmToken: typeof row.fcm_token === 'string' ? row.fcm_token : null,
+          }
         );
       }
     )

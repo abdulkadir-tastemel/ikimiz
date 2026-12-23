@@ -4,6 +4,24 @@ export type HairStyle = 'short' | 'straight' | 'wavy' | 'bun' | 'curly';
 
 export type GlassesStyle = 'none' | 'round' | 'square';
 
+export type MoodEmojiId =
+  | 'lip_bite'
+  | 'kiss_lips'
+  | 'fire_desire'
+  | 'heart_eyes'
+  | 'wink_kiss'
+  | 'shy_flirt'
+  | 'melt_love'
+  | 'warm_hug'
+  | 'miss_you'
+  | 'pout_trip'
+  | 'needy_eyes'
+  | 'coffee_coma'
+  | 'sleepy_head'
+  | 'hungry_drool'
+  | 'goofy_tongue'
+  | 'low_battery';
+
 export type PartnerRole = 'partner_a' | 'partner_b';
 
 export type TabId = 'home' | 'map' | 'draw' | 'sync';
@@ -50,6 +68,7 @@ export interface PersonProfile {
   shirtColor: string;
   glasses?: GlassesStyle;
   hasRealGps?: boolean;
+  moodEmoji?: MoodEmojiId;
 }
 
 export interface CanvasStroke {
@@ -118,6 +137,7 @@ export interface CoupleState {
   relationshipStartDate: string;
   togetherDays: number;
   streakDays: number;
+  lastStreakDate?: string;
   mePressedToday: boolean;
   mePressedTime: string | null;
   partnerPressedToday: boolean;

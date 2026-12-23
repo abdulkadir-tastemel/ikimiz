@@ -1,9 +1,16 @@
+import * as Haptics from 'expo-haptics';
 import { Check, Clock, Heart } from 'lucide-react-native';
-import React, { useRef } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
+import {
+  MOOD_EMOJIS_3D,
+  MoodEmoji3DSvg,
+  getMoodEmojiMeta,
+} from '../components/MoodEmoji3D';
 import { useCouple } from '../context/CoupleContext';
 import { COLORS, FONTS } from '../theme/tokens';
+import type { MoodEmojiId } from '../types/app';
 
 const EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1);
 
@@ -13,17 +20,41 @@ const FLOATING_PARTICLES = [
   { dx: 14, delay: 120, fill: COLORS.accent },
 ] as const;
 
+type MoodFilter = 'all' | 'passion' | 'daily';
+
 export function BizScreen() {
-  const { state, tapDailyHeart } = useCouple();
+  const { state, tapDailyHeart, setMyMoodEmoji } = useCouple();
+  const [moodFilter, setMoodFilter] = useState<MoodFilter>('all');
 
   const heartScale = useRef(new Animated.Value(1)).current;
   const contourScale = useRef(new Animated.Value(0.7)).current;
   const contourOpacity = useRef(new Animated.Value(0)).current;
+  const emojiPopScale = useRef(new Animated.Value(1)).current;
 
   const p1Progress = useRef(new Animated.Value(0)).current;
   const p2Progress = useRef(new Animated.Value(0)).current;
   const p3Progress = useRef(new Animated.Value(0)).current;
   const particleProgresses = [p1Progress, p2Progress, p3Progress];
+
+  const myMoodMeta = getMoodEmojiMeta(state.me.moodEmoji ?? 'heart_eyes');
+  const partnerMoodMeta = getMoodEmojiMeta(state.partner.moodEmoji ?? 'kiss_lips');
+
+  const filteredMoods = useMemo(() => {
+    if (moodFilter === 'all') return MOOD_EMOJIS_3D;
+    return MOOD_EMOJIS_3D.filter((item) => item.category === moodFilter);
+  }, [moodFilter]);
+
+  const pressedCount =
+    (state.mePressedToday ? 1 : 0) + (state.partnerPressedToday ? 1 : 0);
+
+  const streakSubtitle =
+    pressedCount === 2
+      ? `İkiniz de bugün kalp bıraktınız (2/2) · Seri ${state.streakDays} güne ulaştı.`
+      : state.mePressedToday
+        ? `Sen kalbini bıraktın (1/2) · ${state.partner.name} de basınca seri +1 artacak.`
+        : state.partnerPressedToday
+          ? `${state.partner.name} kalbini bıraktı (1/2) · Sen de basınca seri +1 artacak.`
+          : 'İkiniz de kalp bıraktığınızda günlük seri +1 artar.';
 
   const playHeartBurst = () => {
     heartScale.setValue(1);
@@ -89,20 +120,125 @@ export function BizScreen() {
     playHeartBurst();
   };
 
+  const handleSelectMoodEmoji = (emojiId: MoodEmojiId) => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    emojiPopScale.setValue(0.78);
+    Animated.spring(emojiPopScale, {
+      toValue: 1,
+      friction: 4,
+      tension: 140,
+      useNativeDriver: true,
+    }).start();
+    setMyMoodEmoji(emojiId);
+  };
+
   return (
     <View style={styles.container}>
+      {/* Ruh Halin · 3D Emoji Bırak */}
+      <View style={styles.card}>
+        <View style={styles.moodCardHeader}>
+          <View style={styles.moodTitleCol}>
+            <Text style={styles.cardTitle}>Ruh halin · 3D Emoji</Text>
+            <Text style={styles.cardDesc}>
+              Seçtiğin 3D emoji anında {state.partner.name} ekranına ve ana ekran 1×1 widgetına düşer.
+            </Text>
+          </View>
+        </View>
+
+        {/* Karşılıklı Büyük 3D Kafa Emojileri */}
+        <View style={styles.duoMoodStage}>
+          <View style={styles.duoMoodSlot}>
+            <Animated.View style={{ transform: [{ scale: emojiPopScale }] }}>
+              <MoodEmoji3DSvg id={myMoodMeta.id} size={52} />
+            </Animated.View>
+            <Text style={styles.duoMoodName} numberOfLines={1}>
+              Sen · {myMoodMeta.label}
+            </Text>
+          </View>
+
+          <View style={styles.duoMoodDivider} />
+
+          <View style={styles.duoMoodSlot}>
+            <MoodEmoji3DSvg id={partnerMoodMeta.id} size={52} />
+            <Text style={styles.duoMoodNamePartner} numberOfLines={1}>
+              {state.partner.name} · {partnerMoodMeta.label}
+            </Text>
+          </View>
+        </View>
+
+        {/* Kategori Filtreleri */}
+        <View style={styles.filterRow}>
+          {(
+            [
+              { id: 'all', label: 'Tümü (16)' },
+              { id: 'passion', label: 'Aşk & Tutku' },
+              { id: 'daily', label: 'Günlük Mod' },
+            ] as const
+          ).map((tab) => {
+            const active = moodFilter === tab.id;
+            return (
+              <Pressable
+                key={tab.id}
+                onPress={() => setMoodFilter(tab.id)}
+                style={[
+                  styles.filterChip,
+                  active && styles.filterChipActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.filterChipText,
+                    active && styles.filterChipTextActive,
+                  ]}
+                >
+                  {tab.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {/* 4 Sütunlu 3D Emoji Seçim Izgarası */}
+        <View style={styles.emojiGrid}>
+          {filteredMoods.map((emoji) => {
+            const active = myMoodMeta.id === emoji.id;
+            return (
+              <Pressable
+                key={emoji.id}
+                onPress={() => handleSelectMoodEmoji(emoji.id)}
+                accessibilityLabel={`${emoji.label} ruh halini seç`}
+                style={({ pressed }) => [
+                  styles.emojiCell,
+                  active && styles.emojiCellActive,
+                  pressed && styles.pressedScale,
+                ]}
+              >
+                <MoodEmoji3DSvg id={emoji.id} size={46} />
+                <Text
+                  style={[
+                    styles.emojiLabel,
+                    active && styles.emojiLabelActive,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {emoji.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
       {/* Günlük Kalp Sözü Kartı */}
       <View style={styles.card}>
         <View style={styles.streakHeader}>
           <View style={styles.streakTitleCol}>
             <Text style={styles.cardTitle}>Günlük kalp sözü</Text>
-            <Text style={styles.cardDesc}>
-              Her gün ikiniz de bir kez dokunduğunuzda ortak seriniz büyür.
-            </Text>
+            <Text style={styles.cardDesc}>{streakSubtitle}</Text>
           </View>
           <View style={styles.streakCounter}>
             <Text style={styles.streakNumber}>{state.streakDays}</Text>
-            <Text style={styles.streakUnit}>gün seri</Text>
+            <Text style={styles.streakUnit}>gün seri · {pressedCount}/2</Text>
           </View>
         </View>
 
@@ -127,7 +263,7 @@ export function BizScreen() {
               </View>
               <Text style={styles.checkText} numberOfLines={1}>
                 {state.mePressedToday
-                  ? `Sen · ${state.mePressedTime}'te kalp bıraktın`
+                  ? `Sen · ${state.mePressedTime || 'Az önce'} kalp bıraktın`
                   : 'Senin kalbin bekleniyor'}
               </Text>
             </View>
@@ -158,7 +294,6 @@ export function BizScreen() {
           </View>
 
           <View style={styles.heartBtnStage}>
-            {/* Dışa Açılan Kalp Kontur Dalgası */}
             <Animated.View
               pointerEvents="none"
               style={[
@@ -180,7 +315,6 @@ export function BizScreen() {
               </Svg>
             </Animated.View>
 
-            {/* Yukarı Süzülen 3 Küçük Kalp Parçacığı */}
             {FLOATING_PARTICLES.map((particle, idx) => {
               const prog = particleProgresses[idx];
               const translateY = prog.interpolate({
@@ -222,7 +356,6 @@ export function BizScreen() {
               );
             })}
 
-            {/* Doğrudan Kalp İkonlu Buton (Metin Yok) */}
             <Pressable
               onPress={handleHeartPress}
               accessibilityLabel={
@@ -265,13 +398,112 @@ const styles = StyleSheet.create({
     borderColor: COLORS.hairline,
     borderRadius: 16,
     padding: 20,
-    gap: 16,
+    gap: 14,
     overflow: 'visible',
     shadowColor: '#182538',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.05,
     shadowRadius: 2,
     elevation: 1,
+  },
+  moodCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  moodTitleCol: {
+    flex: 1,
+    gap: 4,
+  },
+  duoMoodStage: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.bgRaised,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    gap: 8,
+  },
+  duoMoodSlot: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 4,
+    minWidth: 0,
+  },
+  duoMoodDivider: {
+    width: 1,
+    height: 54,
+    backgroundColor: COLORS.hairlineStrong,
+  },
+  duoMoodName: {
+    fontFamily: FONTS.sansMedium,
+    fontSize: 11,
+    color: COLORS.textSecondary,
+  },
+  duoMoodNamePartner: {
+    fontFamily: FONTS.sansMedium,
+    fontSize: 11,
+    color: COLORS.accent,
+  },
+  filterRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  filterChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: COLORS.bgDeep,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+  },
+  filterChipActive: {
+    backgroundColor: COLORS.honeySurface,
+    borderColor: COLORS.honeyBorder,
+  },
+  filterChipText: {
+    fontFamily: FONTS.sansMedium,
+    fontSize: 11,
+    color: COLORS.textSecondary,
+  },
+  filterChipTextActive: {
+    color: COLORS.honeyInk,
+  },
+  emojiGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  emojiCell: {
+    width: '22.8%',
+    flexGrow: 1,
+    minWidth: 68,
+    maxWidth: '24%',
+    paddingVertical: 8,
+    paddingHorizontal: 4,
+    borderRadius: 12,
+    backgroundColor: COLORS.bgRaised,
+    borderWidth: 1,
+    borderColor: COLORS.hairline,
+    alignItems: 'center',
+    gap: 4,
+  },
+  emojiCellActive: {
+    backgroundColor: COLORS.honeySurface,
+    borderColor: COLORS.accent,
+    borderWidth: 1.4,
+  },
+  emojiLabel: {
+    fontFamily: FONTS.sansMedium,
+    fontSize: 10,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+  },
+  emojiLabelActive: {
+    color: COLORS.textPrimary,
   },
   streakHeader: {
     flexDirection: 'row',
@@ -306,7 +538,7 @@ const styles = StyleSheet.create({
   },
   streakUnit: {
     fontFamily: FONTS.sansRegular,
-    fontSize: 12,
+    fontSize: 11,
     color: COLORS.textMuted,
     marginTop: 4,
   },

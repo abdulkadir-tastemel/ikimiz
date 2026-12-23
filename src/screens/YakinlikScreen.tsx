@@ -14,17 +14,20 @@ import {
   Fingerprint,
   Heart,
   Lock,
+  Maximize2,
   Mic,
   Pause,
   Play,
   Square,
   Unlock,
+  X,
 } from 'lucide-react-native';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
   Image,
+  Modal,
   Pressable,
   StyleSheet,
   Text,
@@ -50,7 +53,8 @@ const VOICE_RECORDING_PRESET = {
   ...RecordingPresets.HIGH_QUALITY,
   directory: 'document' as const,
   numberOfChannels: 1,
-  bitRate: 96000,
+  sampleRate: 22050,
+  bitRate: 64000,
 };
 
 // İki tam özdeş kalp ritmi döngüsü (0..320 ve 320..640) — kesintisiz yatay akış
@@ -222,7 +226,13 @@ function AudioCapsulePlayer({
   );
 }
 
-function CapsulePhotoContent({ uri }: { uri?: string }) {
+function CapsulePhotoContent({
+  uri,
+  onOpenFull,
+}: {
+  uri?: string;
+  onOpenFull: (uri: string) => void;
+}) {
   const [loadError, setLoadError] = useState(false);
   const [retryTick, setRetryTick] = useState(0);
 
@@ -263,13 +273,25 @@ function CapsulePhotoContent({ uri }: { uri?: string }) {
   }
 
   return (
-    <Image
-      key={`${uri}-${retryTick}`}
-      source={{ uri }}
-      style={styles.capsuleImage}
-      resizeMode="cover"
-      onError={() => setLoadError(true)}
-    />
+    <Pressable
+      onPress={() => {
+        if (uri) onOpenFull(uri);
+      }}
+      accessibilityLabel="Fotoğrafı orijinal tam ekran aç"
+      style={styles.capsulePhotoWrap}
+    >
+      <Image
+        key={`${uri}-${retryTick}`}
+        source={{ uri }}
+        style={styles.capsuleImage}
+        resizeMode="cover"
+        onError={() => setLoadError(true)}
+      />
+      <View style={styles.photoExpandBadge}>
+        <Maximize2 size={12} color={COLORS.onAccent} strokeWidth={1.8} />
+        <Text style={styles.photoExpandText}>Tam ekran</Text>
+      </View>
+    </Pressable>
   );
 }
 
@@ -349,10 +371,25 @@ export function YakinlikScreen() {
   const [isHolding, setIsHolding] = useState(false);
   const [capsuleInput, setCapsuleInput] = useState('');
   const [recordStartMs, setRecordStartMs] = useState<number | null>(null);
+  const [recordElapsedSec, setRecordElapsedSec] = useState(0);
+  const [fullPhotoUri, setFullPhotoUri] = useState<string | null>(null);
   const [waveBandWidth, setWaveBandWidth] = useState(320);
 
   const recorder = useAudioRecorder(VOICE_RECORDING_PRESET);
   const recorderState = useAudioRecorderState(recorder);
+
+  useEffect(() => {
+    if (!recorderState.isRecording || !recordStartMs) {
+      setRecordElapsedSec(0);
+      return;
+    }
+    const tick = () => {
+      setRecordElapsedSec(Math.max(0, Math.floor((Date.now() - recordStartMs) / 1000)));
+    };
+    tick();
+    const id = setInterval(tick, 500);
+    return () => clearInterval(id);
+  }, [recorderState.isRecording, recordStartMs]);
 
   const sonar1Anim = useRef(new Animated.Value(0)).current;
   const sonar2Anim = useRef(new Animated.Value(0)).current;
@@ -513,7 +550,8 @@ export function YakinlikScreen() {
       }
       const res = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
-        quality: 0.8,
+        allowsEditing: false,
+        quality: 0.52,
       });
       if (!res.canceled && res.assets[0]?.uri) {
         addPhotoCapsule(res.assets[0].uri, capsuleInput);
@@ -528,6 +566,7 @@ export function YakinlikScreen() {
     try {
       if (recorderState.isRecording) {
         const stopRes = (await recorder.stop()) as { url?: string } | void;
+        await new Promise((resolve) => setTimeout(resolve, 120));
         await setAudioModeAsync({
           allowsRecording: false,
           playsInSilentMode: true,
@@ -799,7 +838,10 @@ export function YakinlikScreen() {
                       />
                     ) : (
                       <View style={styles.textAndPhoto}>
-                        <CapsulePhotoContent uri={item.imageUri} />
+                        <CapsulePhotoContent
+                          uri={item.imageUri}
+                          onOpenFull={(uri) => setFullPhotoUri(uri)}
+                        />
                         <Text style={styles.capsuleBodyText}>{item.body}</Text>
                       </View>
                     )}
@@ -862,12 +904,40 @@ export function YakinlikScreen() {
                   recorderState.isRecording && { color: COLORS.onAccent },
                 ]}
               >
-                {recorderState.isRecording ? 'Kaydı durdur' : 'Ses kaydet'}
+                {recorderState.isRecording
+                  ? `Kaydı durdur (${formatClockSeconds(recordElapsedSec)})`
+                  : 'Ses kaydet'}
               </Text>
             </Pressable>
           </View>
         </View>
       </View>
+
+      {/* Orijinal Tam Ekran Fotoğraf Modalı */}
+      <Modal
+        visible={Boolean(fullPhotoUri)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setFullPhotoUri(null)}
+      >
+        <View style={styles.photoModalBackdrop}>
+          <Pressable
+            onPress={() => setFullPhotoUri(null)}
+            accessibilityLabel="Tam ekran fotoğrafı kapat"
+            style={styles.photoModalCloseBtn}
+          >
+            <X size={18} color="#FAF7F0" strokeWidth={2} />
+            <Text style={styles.photoModalCloseText}>Kapat</Text>
+          </Pressable>
+          {fullPhotoUri ? (
+            <Image
+              source={{ uri: fullPhotoUri }}
+              style={styles.photoModalImage}
+              resizeMode="contain"
+            />
+          ) : null}
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -1120,10 +1190,63 @@ const styles = StyleSheet.create({
   textAndPhoto: {
     gap: 8,
   },
+  capsulePhotoWrap: {
+    position: 'relative',
+    borderRadius: 8,
+    overflow: 'hidden',
+    backgroundColor: COLORS.bgCard,
+  },
   capsuleImage: {
     width: '100%',
-    height: 140,
-    borderRadius: 6,
+    height: 196,
+    borderRadius: 8,
+    backgroundColor: COLORS.bgCard,
+  },
+  photoExpandBadge: {
+    position: 'absolute',
+    right: 8,
+    bottom: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: 'rgba(24, 37, 56, 0.72)',
+  },
+  photoExpandText: {
+    fontFamily: FONTS.sansMedium,
+    fontSize: 10,
+    color: COLORS.onAccent,
+  },
+  photoModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(16, 24, 36, 0.95)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 16,
+  },
+  photoModalCloseBtn: {
+    position: 'absolute',
+    top: 48,
+    right: 18,
+    zIndex: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+  },
+  photoModalCloseText: {
+    fontFamily: FONTS.sansMedium,
+    fontSize: 13,
+    color: '#FAF7F0',
+  },
+  photoModalImage: {
+    width: '100%',
+    height: '82%',
   },
   photoFallbackBox: {
     width: '100%',

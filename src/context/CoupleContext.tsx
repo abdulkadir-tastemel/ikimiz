@@ -21,10 +21,13 @@ import {
   createCoupleRoomAsPartnerA,
   ensureAnonymousSession,
   ensureFreshLaunchSlateOnce,
-  fetchPartnerProfileFromDb,
+  generateUuidV4,
+  getTodayIsoDate,
+  isUuid,
   joinExistingCoupleAsPartnerB,
   loadCoupleMeta,
   loadLocalState,
+  pollCoupleFastState,
   pushCanvasToDb,
   pushCapsuleToDb,
   pushCoupleSettingsToDb,
@@ -33,6 +36,7 @@ import {
   pushNudgeToDb,
   pushProfilePatchToDb,
   saveLocalState,
+  selfHealMyFcmTokenInDb,
   subscribeCoupleBroadcast,
   subscribeCouplePostgresChanges,
   syncCoupleWithDatabase,
@@ -40,8 +44,11 @@ import {
   type JoinAsPartnerBResult,
 } from '../services/coupleSync';
 import {
+  isCoupleBackgroundLocationActive,
   isCoupleGeofencingActive,
+  startCoupleBackgroundLocation,
   startCoupleGeofencing,
+  stopCoupleBackgroundLocation,
   stopCoupleGeofencing,
 } from '../services/geofencing';
 import {
@@ -54,6 +61,7 @@ import {
   presentLocalNotification,
   sendPartnerRemotePush,
   setupNotificationsAndGetToken,
+  subscribeIncomingNotifications,
   subscribePushTokenChanges,
 } from '../services/notifications';
 import {
@@ -64,8 +72,14 @@ import {
   syncTodayStepsFromHealthConnect,
   type StepSensorStatus,
 } from '../services/stepCounter';
-import { isSupabaseConfigured } from '../services/supabase';
+import {
+  isSupabaseConfigured,
+  supabase,
+  supabaseAnonKey,
+  supabaseUrl,
+} from '../services/supabase';
 import { syncWidgetSnapshot } from '../services/widgetBridge';
+import { getMoodEmojiMeta } from '../components/MoodEmoji3D';
 import type {
   CanvasStampItem,
   CanvasStroke,
@@ -74,6 +88,7 @@ import type {
   CoupleState,
   Gender,
   GeofenceLabel,
+  MoodEmojiId,
   PersonProfile,
   StepSource,
   TabId,
@@ -120,6 +135,7 @@ const INITIAL_STATE: CoupleState = {
     shirtColor: '#2B548A',
     glasses: 'none',
     hasRealGps: false,
+    moodEmoji: 'heart_eyes',
   },
   partner: {
     name: 'Sevgilim',
@@ -134,6 +150,7 @@ const INITIAL_STATE: CoupleState = {
     shirtColor: '#C28D2E',
     glasses: 'none',
     hasRealGps: false,
+    moodEmoji: 'kiss_lips',
   },
   capsules: [],
   drawingAuthor: 'Ortak defter sayfası',
@@ -272,14 +289,17 @@ interface CoupleContextValue {
   setRelationshipStartDate: (isoDate: string) => void;
   updateProfile: (target: 'me' | 'partner', patch: Partial<PersonProfile>) => void;
   setMyActivity: (activity: string) => void;
+  setMyMoodEmoji: (emoji: MoodEmojiId) => void;
   stepSensorStatus: StepSensorStatus;
   stepSource: StepSource;
   geofencingActive: boolean;
+  bgLiveLocationActive: boolean;
   pushReady: boolean;
   pushTokenRegistered: boolean;
   isNativeBuild: boolean;
   connectHealthConnect: () => Promise<void>;
   toggleBackgroundGeofencing: () => Promise<void>;
+  toggleBackgroundLiveLocation: () => Promise<void>;
   enablePushNotifications: () => Promise<void>;
   refreshMyGpsLocation: (options?: {
     requestPermission?: boolean;
@@ -356,8 +376,11 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
     useState<StepSensorStatus>('unavailable');
   const [stepSource, setStepSource] = useState<StepSource>('manual');
   const [geofencingActive, setGeofencingActive] = useState(false);
+  const [bgLiveLocationActive, setBgLiveLocationActive] = useState(false);
   const [pushReady, setPushReady] = useState(false);
   const [pushTokenRegistered, setPushTokenRegistered] = useState(false);
+  const [coupleIdState, setCoupleIdState] = useState<string | null>(null);
+  const [accessTokenState, setAccessTokenState] = useState<string | null>(null);
 
   const isNativeBuild =
     Platform.OS === 'android' &&
@@ -376,6 +399,8 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
   const coupleIdRef = useRef<string | null>(null);
   const myUserIdRef = useRef<string | null>(null);
   const fcmTokenRef = useRef<string | null>(null);
+  const lastSeenPartnerNudgeAtRef = useRef<number | null>(null);
+  const lastTokenHealAtRef = useRef<number>(0);
   const stepFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const canvasDbTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stepSourceRef = useRef<StepSource>('manual');
@@ -404,6 +429,7 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
       if (!active) return;
       if (meta?.coupleId && !coupleIdRef.current) {
         coupleIdRef.current = meta.coupleId;
+        setCoupleIdState(meta.coupleId);
       }
       if (saved) {
         setState((prev) => {
@@ -487,11 +513,11 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const handleIncomingNudge = useCallback(
-    (message: string) => {
+    (message: string, options?: { skipSystemBanner?: boolean }) => {
       const now = Date.now();
       if (
         lastNudgeHandledRef.current.msg === message &&
-        now - lastNudgeHandledRef.current.ts < 3000
+        now - lastNudgeHandledRef.current.ts < 4500
       ) {
         return;
       }
@@ -506,8 +532,11 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
           time: 'Şimdi',
         },
       }));
-      if (AppState.currentState !== 'active') {
-        void presentLocalNotification('İkimiz', message, { kind: 'nudge' });
+      if (!options?.skipSystemBanner) {
+        void presentLocalNotification('İkimiz', message, {
+          kind: 'nudge',
+          local: true,
+        });
       }
       showToast('heart', message);
     },
@@ -529,6 +558,9 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
           c.audioUri && !isRemoteMediaUrl(c.audioUri) && localFileExists(c.audioUri)
         );
       }
+      if (c.kind === 'text' && !isUuid(c.id)) {
+        return true;
+      }
       return false;
     });
     if (pending.length === 0) return;
@@ -536,6 +568,18 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
     healingCapsulesRef.current = true;
     try {
       for (const item of pending) {
+        const nextId = isUuid(item.id) ? item.id : generateUuidV4();
+        if (item.kind === 'text') {
+          const upgraded: CapsuleItem = { ...item, id: nextId };
+          const pushRes = await pushCapsuleToDb(coupleId, stateRef.current.me.name, upgraded);
+          if (pushRes.ok) {
+            setState((prev) => ({
+              ...prev,
+              capsules: prev.capsules.map((c) => (c.id === item.id ? upgraded : c)),
+            }));
+          }
+          continue;
+        }
         const localUri = item.kind === 'photo' ? item.imageUri! : item.audioUri!;
         const uploadKind = item.kind === 'photo' ? 'photo' : 'audio';
         const res = await uploadCapsuleMedia(coupleId, localUri, uploadKind);
@@ -543,8 +587,8 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
 
         const syncedItem: CapsuleItem =
           item.kind === 'photo'
-            ? { ...item, imageUri: res.url }
-            : { ...item, audioUri: res.url };
+            ? { ...item, id: nextId, imageUri: res.url }
+            : { ...item, id: nextId, audioUri: res.url };
 
         setState((prev) => ({
           ...prev,
@@ -702,14 +746,38 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
         }
       } else if (event.type === 'heart_tap') {
         if (event.senderRole !== current.myRole) {
+          const todayStr = getTodayIsoDate();
+          const bothNow = current.mePressedToday;
+          const canIncrement =
+            bothNow && current.lastStreakDate !== todayStr;
+          const nextStreak = canIncrement
+            ? current.streakDays + 1
+            : Math.max(current.streakDays, event.streakDays);
           setState((prev) => ({
             ...prev,
             partnerPressedToday: true,
             partnerPressedTime: event.timeStr,
-            streakDays: Math.max(prev.streakDays, event.streakDays),
+            streakDays: canIncrement
+              ? prev.streakDays + 1
+              : Math.max(prev.streakDays, event.streakDays),
+            lastStreakDate: canIncrement ? todayStr : prev.lastStreakDate,
           }));
+          if (canIncrement && coupleIdRef.current) {
+            void pushCoupleSettingsToDb(coupleIdRef.current, {
+              streakDays: nextStreak,
+            });
+            void pushProfilePatchToDb(coupleIdRef.current, current.myRole, {}, {
+              fullMe: current.me,
+              lastStreakDate: todayStr,
+            });
+          }
           triggerLoveSignal();
-          showToast('heart', `${current.partner.name} günlük kalbini bıraktı`);
+          showToast(
+            'heart',
+            canIncrement
+              ? `İkiniz de kalp bıraktınız · Seri ${nextStreak} gün oldu`
+              : `${current.partner.name} günlük kalbini bıraktı (1/2)`
+          );
         }
       } else if (event.type === 'capsule_add') {
         if (event.senderRole !== current.myRole) {
@@ -968,6 +1036,19 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
         if (active) setGeofencingActive(enabled);
       });
 
+      void isCoupleBackgroundLocationActive().then((enabled) => {
+        if (active) {
+          setBgLiveLocationActive(enabled);
+          if (!enabled) {
+            void startCoupleBackgroundLocation({ requestPermissions: false }).then(
+              (res) => {
+                if (active && res.started) setBgLiveLocationActive(true);
+              }
+            );
+          }
+        }
+      });
+
       void syncMyPushToken(true);
 
       void refreshMyGpsLocation({ requestPermission: true, silent: true }).then(
@@ -977,8 +1058,8 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
             gpsWatchSub = await Location.watchPositionAsync(
               {
                 accuracy: Location.Accuracy.Balanced,
-                distanceInterval: 20,
-                timeInterval: 20000,
+                distanceInterval: 12,
+                timeInterval: 8000,
               },
               (loc) => {
                 if (active) {
@@ -991,32 +1072,129 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
           }
         }
       );
-    }, 800);
+    }, 300);
 
     const refreshAllRemote = () => {
       const current = stateRef.current;
       if (!current.onboardingCompleted || !coupleIdRef.current) return;
-      void fetchPartnerProfileFromDb(
+      void pollCoupleFastState(
         coupleIdRef.current,
         current.myRole,
+        myUserIdRef.current,
         current.partner.lat,
         current.partner.lng
       ).then((snap) => {
         if (!active || !snap) return;
+
+        if (snap.myDbUserId && !myUserIdRef.current) {
+          myUserIdRef.current = snap.myDbUserId;
+        }
+
+        // Self-heal FCM token if missing or mismatched in DB (Redmi -> Samsung fix)
+        if (
+          fcmTokenRef.current &&
+          snap.myDbFcmToken !== fcmTokenRef.current &&
+          Date.now() - lastTokenHealAtRef.current > 30000
+        ) {
+          lastTokenHealAtRef.current = Date.now();
+          void selfHealMyFcmTokenInDb(
+            current.pairingCode,
+            current.myRole,
+            current.me,
+            fcmTokenRef.current
+          );
+        }
+
+        // Piggybacked nudge check (guarantees delivery even if Broadcast drops)
+        const remoteNdAt = snap.partnerExtras?.nudgeAt;
+        const remoteNdMsg = snap.partnerExtras?.nudgeMsg;
+        if (typeof remoteNdAt === 'number') {
+          if (lastSeenPartnerNudgeAtRef.current === null) {
+            lastSeenPartnerNudgeAtRef.current = remoteNdAt;
+          } else if (remoteNdAt > lastSeenPartnerNudgeAtRef.current) {
+            lastSeenPartnerNudgeAtRef.current = remoteNdAt;
+            if (Date.now() - remoteNdAt < 120000 && remoteNdMsg) {
+              handleIncomingNudge(remoteNdMsg);
+            }
+          }
+        }
+
+        const todayStr = getTodayIsoDate();
+        let shouldPersistCombinedStreak = false;
+        let combinedNextStreak = current.streakDays;
+
         setState((prev) => {
           const partnerGender: Gender =
             prev.myRole === 'partner_b' ? 'male' : 'female';
           const nextStart =
             snap.relationshipStartDate ?? prev.relationshipStartDate;
+          const nextMePressed = snap.mePressedToday ?? prev.mePressedToday;
+          const nextPartnerPressed =
+            snap.partnerPressedToday ?? prev.partnerPressedToday;
+          let nextStreak =
+            typeof snap.streakDays === 'number'
+              ? Math.max(prev.streakDays, snap.streakDays)
+              : prev.streakDays;
+          let nextLastStreakDate = prev.lastStreakDate;
+
+          if (
+            nextMePressed &&
+            nextPartnerPressed &&
+            prev.lastStreakDate !== todayStr &&
+            snap.partnerExtras?.lastStreakDate !== todayStr
+          ) {
+            nextStreak += 1;
+            nextLastStreakDate = todayStr;
+            shouldPersistCombinedStreak = true;
+            combinedNextStreak = nextStreak;
+          }
+
+          const mergedCapsules = snap.capsules
+            ? [
+                ...snap.capsules.map((rc) => {
+                  const localMatch = prev.capsules.find((lc) => lc.id === rc.id);
+                  if (!localMatch) return rc;
+                  const preferRemotePhoto =
+                    rc.kind === 'photo' && isRemoteMediaUrl(rc.imageUri);
+                  const preferRemoteAudio =
+                    rc.kind === 'audio' && isRemoteMediaUrl(rc.audioUri);
+                  return preferRemotePhoto || preferRemoteAudio
+                    ? { ...localMatch, ...rc }
+                    : { ...rc, ...localMatch };
+                }),
+                ...prev.capsules.filter(
+                  (localCap) => !snap.capsules?.some((rc) => rc.id === localCap.id)
+                ),
+              ]
+            : prev.capsules;
+
+          const remoteCanvasHasItems =
+            snap.canvas &&
+            (snap.canvas.strokes.length > 0 ||
+              snap.canvas.texts.length > 0 ||
+              snap.canvas.stamps.length > 0);
+
+          const canvasChanged =
+            remoteCanvasHasItems &&
+            snap.canvas &&
+            (JSON.stringify(prev.canvasStrokes) !==
+              JSON.stringify(snap.canvas.strokes) ||
+              JSON.stringify(prev.canvasTexts) !==
+                JSON.stringify(snap.canvas.texts) ||
+              JSON.stringify(prev.canvasStamps) !==
+                JSON.stringify(snap.canvas.stamps));
+
           return {
             ...prev,
             partnerJoined: snap.partnerJoined || prev.partnerJoined,
             relationshipStartDate: nextStart,
             togetherDays: computeTogetherDays(nextStart),
-            streakDays:
-              typeof snap.streakDays === 'number'
-                ? Math.max(prev.streakDays, snap.streakDays)
-                : prev.streakDays,
+            streakDays: nextStreak,
+            lastStreakDate: nextLastStreakDate,
+            mePressedToday: nextMePressed,
+            partnerPressedToday: nextPartnerPressed,
+            partnerPressedTime:
+              snap.partnerPressedTime ?? prev.partnerPressedTime,
             partner: snap.partnerProfile
               ? {
                   ...prev.partner,
@@ -1024,16 +1202,42 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
                   gender: partnerGender,
                 }
               : prev.partner,
+            capsules: mergedCapsules,
+            ...(canvasChanged && snap.canvas
+              ? {
+                  canvasShowInitialArt: false,
+                  canvasStrokes: snap.canvas.strokes,
+                  canvasTexts: snap.canvas.texts,
+                  canvasStamps: snap.canvas.stamps,
+                  drawingAuthor: snap.canvas.author || prev.drawingAuthor,
+                }
+              : {}),
           };
         });
+
+        if (shouldPersistCombinedStreak && coupleIdRef.current) {
+          void pushCoupleSettingsToDb(coupleIdRef.current, {
+            streakDays: combinedNextStreak,
+          });
+          void pushProfilePatchToDb(coupleIdRef.current, current.myRole, {}, {
+            fullMe: current.me,
+            lastStreakDate: todayStr,
+          });
+        }
       });
     };
 
+    refreshAllRemote();
     const pollInterval = setInterval(() => {
       if (AppState.currentState === 'active') {
         refreshAllRemote();
       }
-    }, 25000);
+    }, 4500);
+
+    const unsubscribeIncomingNotifs = subscribeIncomingNotifications((body) => {
+      if (!active) return;
+      handleIncomingNudge(body, { skipSystemBanner: true });
+    });
 
     const unsubscribePushToken = subscribePushTokenChanges((newToken) => {
       if (!active) return;
@@ -1056,6 +1260,7 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
           }
         });
         void isCoupleGeofencingActive().then(setGeofencingActive);
+        void isCoupleBackgroundLocationActive().then(setBgLiveLocationActive);
         void syncMyPushToken(false);
         void refreshMyGpsLocation({ requestPermission: false, silent: true });
         syncStepsToRemote(stateRef.current.me.steps);
@@ -1068,6 +1273,7 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
       active = false;
       clearTimeout(bootTimer);
       clearInterval(pollInterval);
+      unsubscribeIncomingNotifs();
       unsubscribePushToken();
       gpsWatchSub?.remove();
       sub.remove();
@@ -1076,6 +1282,7 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
     hydrated,
     state.onboardingCompleted,
     autoHealPendingCapsules,
+    handleIncomingNudge,
     refreshHealthConnectSteps,
     refreshMyGpsLocation,
     syncMyPushToken,
@@ -1095,12 +1302,155 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
     void ensureAnonymousSession().then((uid) => {
       if (active) myUserIdRef.current = uid;
     });
+    if (supabase) {
+      void supabase.auth.getSession().then(({ data }) => {
+        if (active && data.session?.access_token) {
+          setAccessTokenState(data.session.access_token);
+        }
+      });
+    }
+
+    const bindRealtime = (cid: string) => {
+      unsubscribeDb();
+      unsubscribeDb = subscribeCouplePostgresChanges(
+        cid,
+        stateRef.current.myRole,
+        myUserIdRef.current,
+        {
+          onPartnerProfile: (patch, partnerJoined, extras) => {
+            const partnerGender: Gender =
+              stateRef.current.myRole === 'partner_b' ? 'male' : 'female';
+            if (typeof extras?.nudgeAt === 'number') {
+              if (lastSeenPartnerNudgeAtRef.current === null) {
+                lastSeenPartnerNudgeAtRef.current = extras.nudgeAt;
+              } else if (extras.nudgeAt > lastSeenPartnerNudgeAtRef.current) {
+                lastSeenPartnerNudgeAtRef.current = extras.nudgeAt;
+                if (Date.now() - extras.nudgeAt < 120000 && extras.nudgeMsg) {
+                  handleIncomingNudge(extras.nudgeMsg);
+                }
+              }
+            }
+            setState((prev) => ({
+              ...prev,
+              partnerJoined: partnerJoined || prev.partnerJoined,
+              partner: {
+                ...prev.partner,
+                ...patch,
+                gender: partnerGender,
+              },
+            }));
+          },
+          onCoupleUpdate: (couplePatch) => {
+            setState((prev) => {
+              const nextStart =
+                couplePatch.relationshipStartDate ??
+                prev.relationshipStartDate;
+              return {
+                ...prev,
+                relationshipStartDate: nextStart,
+                togetherDays: computeTogetherDays(nextStart),
+                streakDays:
+                  typeof couplePatch.streakDays === 'number'
+                    ? Math.max(prev.streakDays, couplePatch.streakDays)
+                    : prev.streakDays,
+              };
+            });
+          },
+          onCanvasUpdate: (canvas) => {
+            setState((prev) => {
+              const unchanged =
+                JSON.stringify(prev.canvasStrokes) ===
+                  JSON.stringify(canvas.strokes) &&
+                JSON.stringify(prev.canvasTexts) ===
+                  JSON.stringify(canvas.texts) &&
+                JSON.stringify(prev.canvasStamps) ===
+                  JSON.stringify(canvas.stamps);
+              if (unchanged) return prev;
+              return {
+                ...prev,
+                canvasShowInitialArt: false,
+                canvasStrokes: canvas.strokes,
+                canvasTexts: canvas.texts,
+                canvasStamps: canvas.stamps,
+                drawingAuthor: canvas.author || prev.drawingAuthor,
+              };
+            });
+          },
+          onCapsuleInsert: (item) => {
+            if (item.kind === 'photo' && !isRemoteMediaUrl(item.imageUri)) {
+              return;
+            }
+            if (item.kind === 'audio' && !isRemoteMediaUrl(item.audioUri)) {
+              return;
+            }
+            setState((prev) => {
+              const exists = prev.capsules.some((c) => c.id === item.id);
+              return {
+                ...prev,
+                capsules: exists
+                  ? prev.capsules.map((c) =>
+                      c.id === item.id ? { ...c, ...item } : c
+                    )
+                  : [item, ...prev.capsules],
+              };
+            });
+          },
+          onPartnerHeartTap: (timeStr) => {
+            const todayStr = getTodayIsoDate();
+            const current = stateRef.current;
+            const shouldBump =
+              current.mePressedToday && current.lastStreakDate !== todayStr;
+            const nextStreak = shouldBump
+              ? current.streakDays + 1
+              : current.streakDays;
+            setState((prev) => ({
+              ...prev,
+              partnerPressedToday: true,
+              partnerPressedTime: timeStr,
+              streakDays: shouldBump ? prev.streakDays + 1 : prev.streakDays,
+              lastStreakDate: shouldBump ? todayStr : prev.lastStreakDate,
+            }));
+            if (shouldBump && coupleIdRef.current) {
+              void pushCoupleSettingsToDb(coupleIdRef.current, {
+                streakDays: nextStreak,
+              });
+              void pushProfilePatchToDb(coupleIdRef.current, current.myRole, {}, {
+                fullMe: current.me,
+                lastStreakDate: todayStr,
+              });
+            }
+          },
+          onNudgeInsert: (message) => {
+            handleIncomingNudge(message);
+          },
+        }
+      );
+    };
+
+    // Immediate subscribe from cached coupleId (0ms startup delay)
+    const initialCachedCoupleId = coupleIdRef.current;
+    if (initialCachedCoupleId) {
+      bindRealtime(initialCachedCoupleId);
+    }
 
     void syncCoupleWithDatabase(stateRef.current, fcmTokenRef.current).then(
       (remote) => {
         if (!active || !remote) return;
 
+        const cidChanged = initialCachedCoupleId !== remote.coupleId;
         coupleIdRef.current = remote.coupleId;
+        setCoupleIdState(remote.coupleId);
+        if (supabase) {
+          void supabase.auth.getSession().then(({ data }) => {
+            if (active && data.session?.access_token) {
+              setAccessTokenState(data.session.access_token);
+            }
+          });
+        }
+
+        if (typeof remote.partnerExtras?.nudgeAt === 'number') {
+          lastSeenPartnerNudgeAtRef.current = remote.partnerExtras.nudgeAt;
+        }
         if (fcmTokenRef.current) {
           void pushProfilePatchToDb(
             remote.coupleId,
@@ -1173,91 +1523,9 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
           };
         });
 
-        unsubscribeDb = subscribeCouplePostgresChanges(
-          remote.coupleId,
-          stateRef.current.myRole,
-          myUserIdRef.current,
-          {
-            onPartnerProfile: (patch, partnerJoined) => {
-              const partnerGender: Gender =
-                stateRef.current.myRole === 'partner_b' ? 'male' : 'female';
-              setState((prev) => ({
-                ...prev,
-                partnerJoined: partnerJoined || prev.partnerJoined,
-                partner: {
-                  ...prev.partner,
-                  ...patch,
-                  gender: partnerGender,
-                },
-              }));
-            },
-            onCoupleUpdate: (couplePatch) => {
-              setState((prev) => {
-                const nextStart =
-                  couplePatch.relationshipStartDate ??
-                  prev.relationshipStartDate;
-                return {
-                  ...prev,
-                  relationshipStartDate: nextStart,
-                  togetherDays: computeTogetherDays(nextStart),
-                  streakDays:
-                    typeof couplePatch.streakDays === 'number'
-                      ? Math.max(prev.streakDays, couplePatch.streakDays)
-                      : prev.streakDays,
-                };
-              });
-            },
-            onCanvasUpdate: (canvas) => {
-              setState((prev) => {
-                const unchanged =
-                  JSON.stringify(prev.canvasStrokes) ===
-                    JSON.stringify(canvas.strokes) &&
-                  JSON.stringify(prev.canvasTexts) ===
-                    JSON.stringify(canvas.texts) &&
-                  JSON.stringify(prev.canvasStamps) ===
-                    JSON.stringify(canvas.stamps);
-                if (unchanged) return prev;
-                return {
-                  ...prev,
-                  canvasShowInitialArt: false,
-                  canvasStrokes: canvas.strokes,
-                  canvasTexts: canvas.texts,
-                  canvasStamps: canvas.stamps,
-                  drawingAuthor: canvas.author || prev.drawingAuthor,
-                };
-              });
-            },
-            onCapsuleInsert: (item) => {
-              if (item.kind === 'photo' && !isRemoteMediaUrl(item.imageUri)) {
-                return;
-              }
-              if (item.kind === 'audio' && !isRemoteMediaUrl(item.audioUri)) {
-                return;
-              }
-              setState((prev) => {
-                const exists = prev.capsules.some((c) => c.id === item.id);
-                return {
-                  ...prev,
-                  capsules: exists
-                    ? prev.capsules.map((c) =>
-                        c.id === item.id ? { ...c, ...item } : c
-                      )
-                    : [item, ...prev.capsules],
-                };
-              });
-            },
-            onPartnerHeartTap: (timeStr) => {
-              setState((prev) => ({
-                ...prev,
-                partnerPressedToday: true,
-                partnerPressedTime: timeStr,
-              }));
-            },
-            onNudgeInsert: (message) => {
-              handleIncomingNudge(message);
-            },
-          }
-        );
+        if (cidChanged) {
+          bindRealtime(remote.coupleId);
+        }
 
         void autoHealPendingCapsules();
       }
@@ -1535,6 +1803,7 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
   const setMyActivity = useCallback(
     (activity: string) => {
       const current = stateRef.current;
+      const nextMe: PersonProfile = { ...current.me, activity };
       setState((prev) => ({
         ...prev,
         me: { ...prev.me, activity },
@@ -1544,10 +1813,13 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
         senderRole: current.myRole,
         profile: { activity },
       });
-      void pushProfilePatchToDb(coupleIdRef.current, current.myRole, {
-        activity,
-      });
-      if (activity === 'Özledi') {
+      void pushProfilePatchToDb(
+        coupleIdRef.current,
+        current.myRole,
+        { activity },
+        { fullMe: nextMe }
+      );
+      if (activity.toLowerCase().includes('özle')) {
         triggerLoveSignal();
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       }
@@ -1556,23 +1828,67 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
     [broadcastEvent, showToast, triggerLoveSignal]
   );
 
+  const setMyMoodEmoji = useCallback(
+    (emoji: MoodEmojiId) => {
+      const current = stateRef.current;
+      const meta = getMoodEmojiMeta(emoji);
+      const nextMe: PersonProfile = {
+        ...current.me,
+        moodEmoji: emoji,
+        feelingText: meta.hintFeeling,
+      };
+      setState((prev) => ({
+        ...prev,
+        me: {
+          ...prev.me,
+          moodEmoji: emoji,
+          feelingText: meta.hintFeeling,
+        },
+      }));
+      broadcastEvent({
+        type: 'profile_patch',
+        senderRole: current.myRole,
+        profile: { moodEmoji: emoji, feelingText: meta.hintFeeling },
+      });
+      void pushProfilePatchToDb(
+        coupleIdRef.current,
+        current.myRole,
+        { moodEmoji: emoji, feelingText: meta.hintFeeling },
+        {
+          fullMe: nextMe,
+          partnerPreset:
+            current.myRole === 'partner_a' ? current.partner : undefined,
+        }
+      );
+      showToast('heart', `Ruh halin: ${meta.label}`);
+    },
+    [broadcastEvent, showToast]
+  );
+
   const tapDailyHeart = useCallback(() => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     triggerLoveSignal();
     const current = stateRef.current;
     const now = new Date();
+    const todayStr = getTodayIsoDate();
     const timeStr = `${now.getHours().toString().padStart(2, '0')}:${now
       .getMinutes()
       .toString()
       .padStart(2, '0')}`;
 
     if (!current.mePressedToday) {
-      const nextStreak = current.streakDays + 1;
+      const bothNowPressed = Boolean(current.partnerPressedToday);
+      const shouldIncrement =
+        bothNowPressed && current.lastStreakDate !== todayStr;
+      const nextStreak = shouldIncrement
+        ? current.streakDays + 1
+        : current.streakDays;
       setState((prev) => ({
         ...prev,
         mePressedToday: true,
         mePressedTime: timeStr,
-        streakDays: prev.streakDays + 1,
+        streakDays: shouldIncrement ? prev.streakDays + 1 : prev.streakDays,
+        lastStreakDate: shouldIncrement ? todayStr : prev.lastStreakDate,
       }));
       broadcastEvent({
         type: 'heart_tap',
@@ -1580,21 +1896,39 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
         timeStr,
         streakDays: nextStreak,
       });
-      void pushDailyHeartToDb(coupleIdRef.current, nextStreak);
+      void pushDailyHeartToDb(coupleIdRef.current, nextStreak, shouldIncrement);
+      if (shouldIncrement) {
+        void pushProfilePatchToDb(coupleIdRef.current, current.myRole, {}, {
+          fullMe: current.me,
+          lastStreakDate: todayStr,
+        });
+      }
       void sendPartnerRemotePush({
         coupleId: coupleIdRef.current,
         senderRole: current.myRole,
         title: 'Günlük kalp serisi',
-        body: `${current.me.name} bugünün kalbini bıraktı (${nextStreak}. gün).`,
+        body: shouldIncrement
+          ? `${current.me.name} de kalbini bıraktı (2/2) · Seri ${nextStreak} gün oldu.`
+          : `${current.me.name} bugünün kalbini bıraktı (1/2) · Sen de basınca seri artar.`,
         data: { kind: 'daily_heart' },
       });
-      showToast('heart', `${nextStreak}. günlük kalp serisi tamamlandı`);
+      showToast(
+        'heart',
+        shouldIncrement
+          ? `İkiniz de kalp bıraktınız (2/2) · Seri ${nextStreak} gün oldu`
+          : `Kalbin bırakıldı (1/2) · ${current.partner.name} de basınca seri artacak`
+      );
     } else {
-      const msg = `"${current.me.name} sana tekrar kalp bıraktı."`;
+      const msg = `${current.me.name} sana tekrar kalp bıraktı...`;
+      const nowMs = Date.now();
       broadcastEvent({
         type: 'nudge',
         sender: current.me.name,
         message: msg,
+      });
+      void pushProfilePatchToDb(coupleIdRef.current, current.myRole, {}, {
+        fullMe: current.me,
+        nudgeMeta: { ndAt: nowMs, ndMsg: msg },
       });
       void pushNudgeToDb(coupleIdRef.current, msg);
       void sendPartnerRemotePush({
@@ -1621,6 +1955,7 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
       const current = stateRef.current;
       const body = `${current.me.name} seni dürttü ve özledi...`;
       const title = 'İkimiz';
+      const nowMs = Date.now();
 
       setState((prev) => ({
         ...prev,
@@ -1630,6 +1965,10 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
         type: 'nudge',
         sender: current.me.name,
         message: body,
+      });
+      void pushProfilePatchToDb(coupleIdRef.current, current.myRole, {}, {
+        fullMe: current.me,
+        nudgeMeta: { ndAt: nowMs, ndMsg: body },
       });
       void pushNudgeToDb(coupleIdRef.current, body);
       void sendPartnerRemotePush({
@@ -1720,7 +2059,7 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
       if (!trimmed) return;
       const current = stateRef.current;
       const item: CapsuleItem = {
-        id: `cap-${Date.now()}`,
+        id: generateUuidV4(),
         kind: 'text',
         title: `${current.me.name}'in notu`,
         body: `"${trimmed}"`,
@@ -1744,7 +2083,7 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
   const addPhotoCapsule = useCallback(
     (imageUri: string, caption?: string) => {
       const current = stateRef.current;
-      const tempId = `cap-img-${Date.now()}`;
+      const tempId = generateUuidV4();
       const item: CapsuleItem = {
         id: tempId,
         kind: 'photo',
@@ -1796,7 +2135,7 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
       const secs = Math.max(1, Math.round(durationSec % 60))
         .toString()
         .padStart(2, '0');
-      const tempId = `cap-aud-${Date.now()}`;
+      const tempId = generateUuidV4();
       const item: CapsuleItem = {
         id: tempId,
         kind: 'audio',
@@ -2083,6 +2422,24 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
     }
   }, [geofencingActive, showToast]);
 
+  const toggleBackgroundLiveLocation = useCallback(async () => {
+    if (bgLiveLocationActive) {
+      await stopCoupleBackgroundLocation();
+      setBgLiveLocationActive(false);
+      showToast('map-pin', 'Arka plan canlı konum kapatıldı');
+      return;
+    }
+    const res = await startCoupleBackgroundLocation({ requestPermissions: true });
+    if (res.started) {
+      setBgLiveLocationActive(true);
+      showToast('check', 'Pil dostu 7/24 canlı konum ve widget harita senkronu açıldı');
+    } else if (res.reason === 'expo_go_limited') {
+      showToast('map-pin', 'Arka plan canlı konum EAS Preview APK derlemesinde çalışır');
+    } else {
+      showToast('map-pin', 'Arka plan canlı konum için Her Zaman izin vermelisin');
+    }
+  }, [bgLiveLocationActive, showToast]);
+
   const enablePushNotifications = useCallback(async () => {
     if (!isNativeBuild) {
       showToast('heart', 'Kilit ekranı bildirimleri EAS APK derlemesinde aktif olur');
@@ -2129,23 +2486,27 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
         : `Aranızda ${shortDist}`;
     const badgeLabel = isUnder100m
       ? 'Yan yana'
-      : state.isTravelingToPartner || state.reunionProximityPct > 55
-        ? 'Yolda'
-        : `${state.streakDays} gün`;
+      : `${state.togetherDays}. gün`;
 
     void syncWidgetSnapshot({
       partnerName: state.partner.name,
       myName: state.me.name,
       partnerActivity: state.partner.activity,
       partnerFeeling: state.partner.feelingText ?? 'Seni özledi',
-      partnerStepsFormatted: formatSteps(state.partner.steps),
-      myStepsFormatted: formatSteps(state.me.steps),
+      partnerMoodEmoji: state.partner.moodEmoji ?? 'kiss_lips',
+      myMoodEmoji: state.me.moodEmoji ?? 'heart_eyes',
       distanceLabel,
       shortDistance: shortDist,
       badgeLabel,
       streakLabel: `${state.streakDays} gün seri`,
+      streakDays: state.streakDays,
       drawingAuthor: state.drawingAuthor,
       isUnder100m,
+      bothLocationsReady,
+      meLat: state.me.lat,
+      meLng: state.me.lng,
+      partnerLat: state.partner.lat,
+      partnerLng: state.partner.lng,
       togetherDays: state.togetherDays,
       partnerPressedToday: state.partnerPressedToday,
       mePressedToday: state.mePressedToday,
@@ -2176,6 +2537,18 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
         x: t.x,
         y: t.y,
       })),
+      canvasStamps: state.canvasStamps.slice(-12).map((st) => ({
+        kind: st.kind,
+        cx: st.cx,
+        cy: st.cy,
+        color: st.color,
+      })),
+      supabaseUrl,
+      supabaseAnonKey,
+      accessToken: accessTokenState,
+      coupleId: coupleIdState,
+      myRole: state.myRole,
+      myUserId: myUserIdRef.current,
       updatedAt: Date.now(),
     });
   }, [
@@ -2184,30 +2557,36 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
     state.partner.name,
     state.partner.activity,
     state.partner.feelingText,
-    state.partner.steps,
+    state.partner.moodEmoji,
+    state.partner.lat,
+    state.partner.lng,
     state.partner.gender,
     state.partner.hairStyle,
     state.partner.hairColor,
     state.partner.shirtColor,
     state.partner.glasses,
     state.me.name,
-    state.me.steps,
+    state.me.moodEmoji,
+    state.me.lat,
+    state.me.lng,
     state.me.gender,
     state.me.hairStyle,
     state.me.hairColor,
     state.me.shirtColor,
     state.me.glasses,
+    state.myRole,
     state.streakDays,
     state.togetherDays,
     state.partnerPressedToday,
     state.mePressedToday,
     state.lastNotification?.body,
-    state.isTravelingToPartner,
-    state.reunionProximityPct,
     state.drawingAuthor,
     state.canvasShowInitialArt,
     state.canvasStrokes,
     state.canvasTexts,
+    state.canvasStamps,
+    coupleIdState,
+    accessTokenState,
     distKm,
     bothLocationsReady,
     isUnder100m,
@@ -2228,6 +2607,14 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
 
       setWidgetModalOpen(false);
       setAvatarModalOpen(false);
+
+      if (rawUrl.startsWith('ikimiz://heart')) {
+        setActiveTab('home');
+        if (stateRef.current.onboardingCompleted) {
+          tapDailyHeart();
+        }
+        return;
+      }
 
       if (rawUrl.startsWith('ikimiz://nudge')) {
         setActiveTab('home');
@@ -2256,7 +2643,7 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
         setActiveTab(tab);
       }
     },
-    [sendNudge]
+    [sendNudge, tapDailyHeart]
   );
 
   useEffect(() => {
@@ -2293,14 +2680,17 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
       setRelationshipStartDate,
       updateProfile,
       setMyActivity,
+      setMyMoodEmoji,
       stepSensorStatus,
       stepSource,
       geofencingActive,
+      bgLiveLocationActive,
       pushReady,
       pushTokenRegistered,
       isNativeBuild,
       connectHealthConnect,
       toggleBackgroundGeofencing,
+      toggleBackgroundLiveLocation,
       enablePushNotifications,
       refreshMyGpsLocation,
       tapDailyHeart,
@@ -2350,14 +2740,17 @@ export function CoupleProvider({ children }: { children: React.ReactNode }) {
       setRelationshipStartDate,
       updateProfile,
       setMyActivity,
+      setMyMoodEmoji,
       stepSensorStatus,
       stepSource,
       geofencingActive,
+      bgLiveLocationActive,
       pushReady,
       pushTokenRegistered,
       isNativeBuild,
       connectHealthConnect,
       toggleBackgroundGeofencing,
+      toggleBackgroundLiveLocation,
       enablePushNotifications,
       refreshMyGpsLocation,
       tapDailyHeart,

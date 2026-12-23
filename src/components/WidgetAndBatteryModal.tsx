@@ -69,11 +69,13 @@ export function WidgetAndBatteryModal() {
     closeWidgetModal,
     stepSource,
     geofencingActive,
+    bgLiveLocationActive,
     pushReady,
     pushTokenRegistered,
     isNativeBuild,
     connectHealthConnect,
     toggleBackgroundGeofencing,
+    toggleBackgroundLiveLocation,
     enablePushNotifications,
   } = useCouple();
 
@@ -120,7 +122,7 @@ export function WidgetAndBatteryModal() {
                   Android Ana Ekran Widget Ekleme
                 </Text>
                 <Text style={styles.nativeWidgetBody}>
-                  Telefon ana ekranında boş bir yere basılı tut → Widget'lar (Xiaomi cihazlarda Android Widget'ları) → İkimiz (4×3 Çift Kartı, 2×2 Adımlar & Yakınlık veya 2×2 Ortak Not) seçip ekrana sürükle.
+                  Telefon ana ekranında boş bir yere basılı tut → Widget'lar (Xiaomi cihazlarda Android Widget'ları) → İkimiz (4×4 Düzen B Canlı Harita Kartı, 1×1 3D Duygu Emojisi, 2×2 Kompakt Durum veya 2×2 Ortak Not) seçip ekrana sürükle.
                 </Text>
               </View>
 
@@ -168,6 +170,32 @@ export function WidgetAndBatteryModal() {
                       : isNativeBuild
                         ? 'Dokun ve Health Connect adım iznini bağla'
                         : 'EAS Preview APK kurulduğunda otomatik aktif olur'}
+                  </Text>
+                </View>
+              </Pressable>
+
+              <Pressable
+                onPress={() => void toggleBackgroundLiveLocation()}
+                style={[
+                  styles.checkCard,
+                  bgLiveLocationActive && styles.checkCardDone,
+                ]}
+              >
+                <MapPin
+                  size={16}
+                  color={bgLiveLocationActive ? COLORS.positive : COLORS.accent}
+                  strokeWidth={1.5}
+                />
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={styles.checkCardTitle}>
+                    Pil dostu 7/24 canlı konum ve widget harita
+                  </Text>
+                  <Text style={styles.checkCardDetail}>
+                    {bgLiveLocationActive
+                      ? 'Aktif · Hareket ettikçe (35 m+) harita ve widget arka planda yenilenir'
+                      : isNativeBuild
+                        ? 'Dokun ve arka plan canlı konum senkronunu başlat'
+                        : 'EAS Preview APK kurulduğunda 7/24 pil dostu çalışır'}
                   </Text>
                 </View>
               </Pressable>

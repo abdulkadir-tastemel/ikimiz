@@ -1,14 +1,12 @@
-import * as Location from 'expo-location';
 import {
   Coffee,
   LocateFixed,
   Maximize2,
   Navigation,
-  Radar,
   ShieldCheck,
   X,
 } from 'lucide-react-native';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Dimensions,
   Linking,
@@ -42,16 +40,15 @@ export function HaritaScreen({
     bothHaveRealGps,
     bothLocationsReady,
     isUnder100m,
-    toggleTravelMode,
-    updateMyCoords,
     refreshMyGpsLocation,
     saveGeofenceHere,
     geofencingActive,
+    bgLiveLocationActive,
     toggleBackgroundGeofencing,
+    toggleBackgroundLiveLocation,
   } = useCouple();
 
   const insets = useSafeAreaInsets();
-  const watchSubRef = useRef<Location.LocationSubscription | null>(null);
   const [mapFocus, setMapFocus] = useState<MapFocusMode>('both');
   const [focusTick, setFocusTick] = useState(0);
   const [fullScreenMapOpen, setFullScreenMapOpen] = useState(false);
@@ -69,8 +66,6 @@ export function HaritaScreen({
 
     return () => {
       active = false;
-      watchSubRef.current?.remove();
-      watchSubRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -83,34 +78,6 @@ export function HaritaScreen({
     if (ok) {
       setMapFocus(state.partner.hasRealGps ? 'both' : 'me');
       setFocusTick((t) => t + 1);
-    }
-  };
-
-  const handleToggleTravelRadar = async () => {
-    if (state.isTravelingToPartner) {
-      watchSubRef.current?.remove();
-      watchSubRef.current = null;
-      toggleTravelMode(false);
-      return;
-    }
-
-    toggleTravelMode(true);
-    try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status === 'granted') {
-        watchSubRef.current?.remove();
-        watchSubRef.current = await Location.watchPositionAsync(
-          {
-            accuracy: Location.Accuracy.High,
-            distanceInterval: 10,
-          },
-          (loc) => {
-            updateMyCoords(loc.coords.latitude, loc.coords.longitude, true);
-          }
-        );
-      }
-    } catch {
-      // GPS kapalıysa simülasyon kaydırıcısı aktif kalır
     }
   };
 
@@ -210,52 +177,42 @@ export function HaritaScreen({
           </View>
         </View>
 
-        {/* Modül 1: "Yanına Geliyorum" Kavuşma Radarı */}
+        {/* Pil Dostu 7/24 Arka Plan Canlı Konum Durum Satırı */}
         <Pressable
-          onPress={handleToggleTravelRadar}
+          onPress={() => void toggleBackgroundLiveLocation()}
           style={({ pressed }) => [
-            styles.travelBanner,
-            state.isTravelingToPartner && styles.travelBannerActive,
+            styles.liveGpsBanner,
+            bgLiveLocationActive && styles.liveGpsBannerActive,
             pressed && styles.pressedScale,
           ]}
         >
-          <Radar
+          <LocateFixed
             size={16}
-            color={
-              state.isTravelingToPartner ? COLORS.onAccent : COLORS.accent
-            }
-            strokeWidth={1.5}
+            color={bgLiveLocationActive ? COLORS.positive : COLORS.accent}
+            strokeWidth={1.6}
           />
           <View style={{ flex: 1 }}>
-            <Text
-              style={[
-                styles.travelTitle,
-                {
-                  color: state.isTravelingToPartner
-                    ? COLORS.onAccent
-                    : COLORS.textPrimary,
-                },
-              ]}
-            >
-              {state.isTravelingToPartner
-                ? 'Kavuşma Radarı Aktif · Yoldasın'
-                : '"Yanına Geliyorum" Modunu Başlat'}
+            <Text style={styles.liveGpsTitle}>
+              {bgLiveLocationActive
+                ? 'Pil dostu canlı konum aktif'
+                : 'Arka plan canlı konumu aç'}
             </Text>
-            <Text
-              style={[
-                styles.travelSub,
-                {
-                  color: state.isTravelingToPartner
-                    ? COLORS.honeySurface
-                    : COLORS.textSecondary,
-                },
-              ]}
-            >
-              {state.isTravelingToPartner
-                ? `Kalan mesafe ${shortDist} · Widget'ta "Yolda" görünür`
-                : 'Canlı GPS yaklaşmasını ve widget kavuşma modunu açar'}
+            <Text style={styles.liveGpsSub}>
+              {bgLiveLocationActive
+                ? 'Hareket ettikçe (35 m+) harita ve widget arka planda güncellenir'
+                : 'Uygulamayı açmadan widget ve mesafenin güncellenmesi için dokun'}
             </Text>
           </View>
+          <View
+            style={[
+              styles.liveDot,
+              {
+                backgroundColor: bgLiveLocationActive
+                  ? COLORS.positive
+                  : COLORS.honeyMark,
+              },
+            ]}
+          />
         </Pressable>
 
         {/* Gömülü Çevrimdışı Motorlu Leaflet Harita */}
@@ -536,7 +493,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  travelBanner: {
+  liveGpsBanner: {
     borderRadius: 12,
     padding: 12,
     backgroundColor: COLORS.bgRaised,
@@ -546,18 +503,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
-  travelBannerActive: {
-    backgroundColor: COLORS.accent,
-    borderColor: COLORS.accentHover,
+  liveGpsBannerActive: {
+    backgroundColor: COLORS.positiveSoft,
+    borderColor: 'rgba(63, 125, 92, 0.35)',
   },
-  travelTitle: {
+  liveGpsTitle: {
     fontFamily: FONTS.sansMedium,
     fontSize: 13,
+    color: COLORS.textPrimary,
   },
-  travelSub: {
+  liveGpsSub: {
     fontFamily: FONTS.sansRegular,
     fontSize: 11,
+    color: COLORS.textSecondary,
     marginTop: 2,
+  },
+  liveDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
   simPanel: {
     backgroundColor: COLORS.bgRaised,
